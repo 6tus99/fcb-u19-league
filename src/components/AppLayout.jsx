@@ -26,6 +26,8 @@ import Fab from '@mui/material/Fab';
 import LeagueLogo from './LeagueLogo';
 import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import ArrowBackIosRounded from '@mui/icons-material/ArrowBackIosRounded';
+import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import HomeRounded from '@mui/icons-material/HomeRounded';
 import LightModeRounded from '@mui/icons-material/LightModeRounded';
 import DarkModeRounded from '@mui/icons-material/DarkModeRounded';
@@ -36,8 +38,9 @@ import ChatRounded from '@mui/icons-material/ChatRounded';
 import StadiumRounded from '@mui/icons-material/StadiumRounded';
 import LeaderboardRounded from '@mui/icons-material/LeaderboardRounded';
 import NewspaperRounded from '@mui/icons-material/NewspaperRounded';
-import useAutoHideShortcut from '../hooks/useAutoHideShortcut';
-import { navigationItemActive, communityShortcut, shouldShowFanNavigationIcon } from '../utils/navigationSections';
+import AddRounded from '@mui/icons-material/AddRounded';
+import SportsSoccerRounded from '@mui/icons-material/SportsSoccerRounded';
+import { navigationItemActive, communityShortcut } from '../utils/navigationSections';
 import AddPhotoAlternateRounded from '@mui/icons-material/AddPhotoAlternateRounded';
 import { useAuth } from '../context/AuthContext';
 import { sha256Hex } from '../utils/crypto';
@@ -59,38 +62,38 @@ const NAV = {
     { to: '/admin/news', label: 'News Desk' },
     { to: '/admin/officials', label: 'Officials' },
     { to: '/admin/settings', label: 'Settings' },
-    { to: '/social', label: 'kuma-stand' },
+    { to: '/social', label: 'Pa-Stand' },
     { to: '/news', label: 'News' },
   ],
   commissioner: [
     { to: '/commissioner/match-center', label: 'Match Center' },
     { to: '/standings', label: 'Standings' },
-    { to: '/social', label: 'kuma-stand' },
+    { to: '/social', label: 'Pa-Stand' },
     { to: '/news', label: 'News' },
   ],
   manager: [
     { to: '/manager', label: 'My Team' },
     { to: '/manager/matches', label: 'Team Matches' },
     { to: '/standings', label: 'Standings' },
-    { to: '/social', label: 'kuma-stand' },
+    { to: '/social', label: 'Pa-Stand' },
     { to: '/news', label: 'News' },
   ],
   player: [
     { to: '/player', label: 'My Team' },
     { to: '/player/matches', label: 'Team Matches' },
     { to: '/standings', label: 'Standings' },
-    { to: '/social', label: 'kuma-stand' },
+    { to: '/social', label: 'Pa-Stand' },
     { to: '/news', label: 'News' },
   ],
   editor: [
     { to: '/fan', label: 'Home' },
     { to: '/editor/news', label: 'News Desk' },
-    { to: '/social', label: 'kuma-stand' },
+    { to: '/social', label: 'Pa-Stand' },
     { to: '/news', label: 'News' },
   ],
   fan: [
     { to: '/fan', label: 'Home' },
-    { to: '/social', label: 'kuma-stand' },
+    { to: '/social', label: 'Pa-Stand' },
     { to: '/standings', label: 'Standings' },
     { to: '/news', label: 'News' },
   ],
@@ -98,17 +101,41 @@ const NAV = {
 
 const NAV_ICONS = { '/fan': HomeRounded, '/social': StadiumRounded, '/standings': LeaderboardRounded, '/news': NewspaperRounded };
 
-// Identical size, colour and idle animation for all floating shortcuts.
-const shortcutStyle = (visible, bottom) => ({
-  position: 'fixed', right: { xs: 14, sm: 24 }, bottom, zIndex: 1200,
-  width: 48, height: 48, minHeight: 48, bgcolor: 'primary.main', color: '#17276a',
-  opacity: visible ? 1 : 0, visibility: visible ? 'visible' : 'hidden',
+// The arrow is the only visibility control. Each shortcut kicks off from
+// the same anchor, then drops into its own position with one soft bounce.
+const DRAWER_BOTTOM = 'max(calc(196px + env(safe-area-inset-bottom, 0px)), calc(50dvh - 24px))';
+const shortcutStyle = (visible, slot) => ({
+  position: 'absolute',
+  right: 8,
+  top: 60 + slot * 60,
+  zIndex: 1,
+  width: 48,
+  height: 48,
+  minHeight: 48,
+  bgcolor: 'primary.main',
+  color: '#17276a',
+  border: '2px solid rgba(255,255,255,0.4)',
+  boxShadow: '0 5px 14px rgba(5,15,40,0.3)',
+  opacity: visible ? 1 : 0,
+  visibility: visible ? 'visible' : 'hidden',
   pointerEvents: visible ? 'auto' : 'none',
-  transform: visible ? 'translateY(0)' : 'translateY(8px)',
-  transition: visible ? 'opacity 160ms ease, transform 160ms ease, visibility 0s'
-    : 'opacity 160ms ease, transform 160ms ease, visibility 0s linear 160ms',
-  '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-  '&:hover': { bgcolor: 'primary.main', filter: 'brightness(1.06)' },
+  transformOrigin: 'center',
+  transform: visible ? 'translateY(0) scale(1) rotate(0deg)'
+    : `translateY(-${60 + slot * 60}px) scale(0.15) rotate(-100deg)`,
+  transition: visible ? 'box-shadow 180ms ease, background-color 180ms ease'
+    : `transform 260ms cubic-bezier(.55,0,.8,.4) ${(2 - slot) * 40}ms, opacity 180ms ease ${(2 - slot) * 40}ms, visibility 0s linear 350ms`,
+  animation: visible ? `football-drop-${slot} 580ms cubic-bezier(.2,.75,.25,1) ${slot * 80}ms both` : 'none',
+  [`@keyframes football-drop-${slot}`]: {
+    '0%': { opacity: 0, transform: `translateY(-${60 + slot * 60}px) scale(.18) rotate(-100deg)` },
+    '65%': { opacity: 1, transform: 'translateY(7px) scale(1.04,.94) rotate(7deg)' },
+    '83%': { opacity: 1, transform: 'translateY(-4px) scale(.98,1.02) rotate(-3deg)' },
+    '100%': { opacity: 1, transform: 'translateY(0) scale(1) rotate(0deg)' },
+  },
+  '&:hover': { bgcolor: 'primary.main', boxShadow: '0 0 0 4px rgba(143,194,68,.24), 0 6px 18px rgba(5,15,40,.35)' },
+  '&:focus-visible': { outline: '3px solid #fff', outlineOffset: 3 },
+  '@media (prefers-reduced-motion: reduce)': {
+    animation: 'none', transition: 'none', transform: 'none',
+  },
 });
 
 const ROLE_LABEL = {
@@ -157,8 +184,16 @@ export default function AppLayout() {
   const shortcut = communityShortcut(location.pathname);
   const isKumaStand = location.pathname === '/social';
   const showBetting = !location.pathname.startsWith('/fan/betting') && !/^\/messages\/.+/.test(location.pathname);
-  const shortcutVisible = useAutoHideShortcut(Boolean(shortcut) || showBetting, location.key, 3000);
-  const navigationExpanded = useAutoHideShortcut(true, location.key, 5000);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const shortcutsApplicable = Boolean(shortcut) || showBetting || isKumaStand;
+  const shortcutTrayVisible = drawerOpen && !composerOpen;
+
+  useEffect(() => {
+    const updateComposer = (event) => setComposerOpen(Boolean(event.detail?.open));
+    window.addEventListener('social-composer-state', updateComposer);
+    return () => window.removeEventListener('social-composer-state', updateComposer);
+  }, []);
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState(null);
   const [leagueName, setLeagueName] = useState('FCB Under 19 Football League');
@@ -168,6 +203,11 @@ export default function AppLayout() {
   const [verifyCode, setVerifyCode] = useState('');
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState(null);
+
+  useEffect(() => {
+    setDrawerOpen(false);
+    setComposerOpen(false);
+  }, [location.key]);
 
   useEffect(() => {
     supabase.from('league_settings').select('key, value').then(({ data }) => {
@@ -444,7 +484,7 @@ export default function AppLayout() {
         backgroundColor: mode === 'dark' ? AQUATIC_BASE.dark : AQUATIC_BASE.light,
         backgroundImage: isKumaStand ? 'none' : mode === 'dark' ? AQUATIC_DARK : AQUATIC_LIGHT,
         // A fixed layer works on phones without relying on iOS background-attachment.
-        // The supplied stadium photograph is exclusive to the kuma-stand feed.
+        // The supplied stadium photograph is exclusive to the Pa-Stand feed.
         position: 'relative',
         isolation: 'isolate',
         ...(isKumaStand && { '&::before': {
@@ -598,11 +638,11 @@ export default function AppLayout() {
             )}
           </IconButton>
         </Toolbar>
-        <Toolbar component="nav" aria-label="Main navigation" data-navigation-mode={view === 'fan' && !navigationExpanded ? 'icons' : 'labels'} sx={{ gap: 0.5, px: 2, minHeight: 44, overflowX: view === 'fan' ? 'visible' : 'auto', color: 'inherit' }}>
+        <Toolbar component="nav" aria-label="Main navigation" data-navigation-mode={view === 'fan' && drawerOpen ? 'icons' : 'labels'} sx={{ gap: 0.5, px: 2, minHeight: 44, overflowX: view === 'fan' ? 'visible' : 'auto', color: 'inherit' }}>
           {items.map((item) => {
             const active = navigationItemActive(location.pathname, item.to);
             const Icon = NAV_ICONS[item.to];
-            const compact = view === 'fan' && Boolean(Icon) && shouldShowFanNavigationIcon(active, navigationExpanded);
+            const compact = view === 'fan' && Boolean(Icon) && drawerOpen;
             const content = compact
               ? <Icon data-navigation-icon={item.to} aria-hidden="true" sx={{ fontSize: 22 }} />
               : <Box component="span" data-navigation-label sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 22 }}>{item.label}</Box>;
@@ -613,7 +653,7 @@ export default function AppLayout() {
                 to={item.to}
                 title={item.label}
                 aria-current={active ? 'page' : undefined}
-                aria-label={item.to === '/social' && unreadMsgs > 0 ? `kuma-stand, ${unreadMsgs} unread messages` : item.label}
+                aria-label={item.to === '/social' && unreadMsgs > 0 ? `Pa-Stand, ${unreadMsgs} unread messages` : item.label}
                 sx={{
                   flex: view === 'fan' ? 1 : '0 0 auto',
                   minWidth: 0,
@@ -660,59 +700,112 @@ export default function AppLayout() {
         </Toolbar>
       </AppBar>
 
-      <Container maxWidth="lg" sx={{ pt: 3, pb: shortcut ? 19 : 3, flexGrow: 1 }}>
+      <Container maxWidth="lg" sx={{ pt: 3, pb: isKumaStand ? 30 : shortcut ? 19 : 3, flexGrow: 1 }}>
         <Outlet />
       </Container>
 
-      {/* News -> kuma-stand -> Messages. These contextual shortcuts use
-          icons only and reveal for three seconds on entry/activity. */}
-      {shortcut && <Fab component={RouterLink} to={shortcut.to}
-        aria-label={`Open ${shortcut.label}`} title={shortcut.label}
-        aria-hidden={!shortcutVisible} tabIndex={shortcutVisible ? 0 : -1}
-        data-community-shortcut="true"
-        sx={shortcutStyle(shortcutVisible, { xs: 74, sm: 84 })}>
-        <Badge badgeContent={unreadMsgs} max={99} sx={{ '& .MuiBadge-badge': {
-          bgcolor: 'primary.main', color: '#17276a', fontWeight: 800, border: '1.5px solid #17276a',
-        } }}>
-          {shortcut.to === '/messages' ? <ChatRounded fontSize="small" /> : <StadiumRounded fontSize="small" />}
-        </Badge>
-      </Fab>}
-
-      {/* Floating betting button — follows you down the page.
-          Hidden inside an open chat: on phones it sits exactly over the
-          chat's Send button and eats the tap. */}
-      {showBetting && (
-        <Fab
-          component={RouterLink}
-          to="/fan/betting"
-          aria-label="Betting board"
-          title="Betting board (virtual points)"
-          aria-hidden={!shortcutVisible} tabIndex={shortcutVisible ? 0 : -1}
-          data-betting-shortcut="true"
-          sx={shortcutStyle(shortcutVisible, { xs: 14, sm: 24 })}
+      {shortcutsApplicable && !composerOpen && (
+        <Box
+          data-football-drawer
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setDrawerOpen(false);
+              document.getElementById('shortcut-tray-toggle')?.focus();
+            }
+          }}
+          sx={{
+            position: 'fixed',
+            right: 'env(safe-area-inset-right, 0px)',
+            bottom: DRAWER_BOTTOM,
+            width: 64,
+            height: 48,
+            zIndex: 1200,
+            pointerEvents: 'none',
+          }}
         >
-          {/* single poker chip — navy, matching the other shortcut icons */}
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <circle cx="12" cy="12" r="10" fill="currentColor" />
-            {[0, 60, 120, 180, 240, 300].map((a) => (
-              <rect
-                key={a}
-                x="10.7"
-                y="0.3"
-                width="2.6"
-                height="5.4"
-                fill={mode === 'dark' ? '#a3d15e' : '#76a52e'}
-                transform={`rotate(${a} 12 12)`}
-              />
-            ))}
-            <circle cx="12" cy="12" r="7.4" fill={mode === 'dark' ? '#a3d15e' : '#76a52e'} />
-            <circle cx="12" cy="12" r="5.6" fill="currentColor" />
-            <path
-              d="M12 8.6 L12.88 10.79 L15.23 10.95 L13.43 12.46 L14 14.75 L12 13.5 L10 14.75 L10.57 12.46 L8.77 10.95 L11.12 10.79 Z"
-              fill={mode === 'dark' ? '#a3d15e' : '#76a52e'}
-            />
-          </svg>
-        </Fab>
+          <Box id="shortcut-tray" aria-hidden={!shortcutTrayVisible} sx={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+            {isKumaStand && (
+              <Fab
+                aria-label="Create post"
+                title="Create post"
+                aria-hidden={!shortcutTrayVisible}
+                tabIndex={shortcutTrayVisible ? 0 : -1}
+                data-create-post-shortcut="true"
+                onClick={() => window.dispatchEvent(new Event('open-social-composer'))}
+                sx={shortcutStyle(shortcutTrayVisible, 0)}
+              >
+                <AddRounded />
+              </Fab>
+            )}
+            {shortcut && (
+              <Fab component={RouterLink} to={shortcut.to}
+                aria-label={`Open ${shortcut.label}`} title={shortcut.label}
+                aria-hidden={!shortcutTrayVisible} tabIndex={shortcutTrayVisible ? 0 : -1}
+                data-community-shortcut="true"
+                sx={shortcutStyle(shortcutTrayVisible, isKumaStand ? 1 : 0)}>
+                <Badge badgeContent={unreadMsgs} max={99} sx={{ '& .MuiBadge-badge': {
+                  bgcolor: 'primary.main', color: '#17276a', fontWeight: 800, border: '1.5px solid #17276a',
+                } }}>
+                  {shortcut.to === '/messages' ? <ChatRounded fontSize="small" /> : <StadiumRounded fontSize="small" />}
+                </Badge>
+              </Fab>
+            )}
+            {showBetting && (
+              <Fab
+                component={RouterLink}
+                to="/fan/betting"
+                aria-label="Betting board"
+                title="Betting board (virtual points)"
+                aria-hidden={!shortcutTrayVisible} tabIndex={shortcutTrayVisible ? 0 : -1}
+                data-betting-shortcut="true"
+                sx={shortcutStyle(shortcutTrayVisible, isKumaStand ? 2 : shortcut ? 1 : 0)}
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" fill="currentColor" />
+                  {[0, 60, 120, 180, 240, 300].map((a) => (
+                    <rect key={a} x="10.7" y="0.3" width="2.6" height="5.4"
+                      fill={mode === 'dark' ? '#a3d15e' : '#76a52e'} transform={`rotate(${a} 12 12)`} />
+                  ))}
+                  <circle cx="12" cy="12" r="7.4" fill={mode === 'dark' ? '#a3d15e' : '#76a52e'} />
+                  <circle cx="12" cy="12" r="5.6" fill="currentColor" />
+                  <path
+                    d="M12 8.6 L12.88 10.79 L15.23 10.95 L13.43 12.46 L14 14.75 L12 13.5 L10 14.75 L10.57 12.46 L8.77 10.95 L11.12 10.79 Z"
+                    fill={mode === 'dark' ? '#a3d15e' : '#76a52e'}
+                  />
+                </svg>
+              </Fab>
+            )}
+          </Box>
+          <IconButton
+            id="shortcut-tray-toggle"
+            aria-label={shortcutTrayVisible ? 'Hide shortcuts' : 'Show shortcuts'}
+            aria-expanded={shortcutTrayVisible}
+            aria-controls="shortcut-tray"
+            title={shortcutTrayVisible ? 'Hide shortcuts' : 'Show shortcuts'}
+            onClick={() => setDrawerOpen((open) => !open)}
+            sx={{
+              position: 'absolute',
+              right: 0,
+              top: 0,
+              pointerEvents: 'auto',
+              zIndex: 1201,
+              width: 52,
+              height: 48,
+              borderRadius: '12px 0 0 12px',
+              bgcolor: 'primary.main',
+              color: '#17276a',
+              boxShadow: '0 4px 16px rgba(5,15,40,.35)',
+              border: '1px solid rgba(255,255,255,.35)',
+              gap: 0.25,
+              '&:focus-visible': { outline: '3px solid #fff', outlineOffset: 3 },
+              '&:hover': { bgcolor: 'primary.main', filter: 'brightness(1.06)' },
+              '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+            }}
+          >
+            <SportsSoccerRounded aria-hidden="true" sx={{ fontSize: 17 }} />
+            {shortcutTrayVisible ? <ChevronRightRounded sx={{ fontSize: 20 }} /> : <ChevronLeftRounded sx={{ fontSize: 20 }} />}
+          </IconButton>
+        </Box>
       )}
 
       <Box

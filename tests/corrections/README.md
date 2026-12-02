@@ -72,6 +72,25 @@ Contextual community icons remain on their original pages, hide after three seco
 
 The supplied stadium photograph is scoped to `/social` (kuma-stand), with theme-aware contrast overlays. News, Messages, Standings and other routes retain their aquatic backgrounds. Browser assertions and phone/desktop screenshots cover this isolation in both themes.
 
+The collapsed shortcut tray leaves a keyboard-operable right-edge toggle. It preserves the same three-second activity reveal, excludes Betting from the Betting page and floating shortcuts from open conversations, and adds a kuma-stand-only post-composer button above Messages and Betting.
+
+## Advert management and launch screen
+
+```sh
+node tests/corrections/advert-launch-browser.cjs
+```
+
+Uses fictional admin/fan profiles, intercepted settings and storage requests, and local images. Covers legacy single-banner migration, multiple adverts, ordering, disabled items, upload validation, admin-only access, failed saves, launch rotation/Skip/timing, Home carousel controls, and fallback from settings/image failures. Screenshots are saved to ignored `artifacts/`.
+
+## Social composer and shortcut tray
+
+```sh
+node tests/corrections/social-shortcut-composer-browser.cjs
+node tests/corrections/social-post-actions-browser.cjs
+```
+
+Both use intercepted fictional data. They cover draft retention and post failures/success, tray timing and manual controls, applicable-route exclusions, populated post actions, and phone widths of 320px, 375px and 390px in both themes. Browser screenshots are saved to ignored `artifacts/`.
+
 ## Social post actions
 
 ```sh

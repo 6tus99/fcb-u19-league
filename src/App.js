@@ -36,7 +36,9 @@ import ManageOfficials from './pages/admin/ManageOfficials';
 import TeamMatches from './pages/team/TeamMatches';
 import LeagueSettings from './pages/admin/LeagueSettings';
 import InstallPrompt from './components/InstallPrompt';
+import LaunchAdvert from './components/LaunchAdvert';
 import NotFound from './pages/NotFound';
+import { LaunchLoadingProvider, useLaunchLoadingState } from './context/LaunchLoadingContext';
 
 function RoleHome() {
   const { profile, loading } = useAuth();
@@ -67,6 +69,19 @@ export default function App() {
   return (
     <AuthProvider>
       <DashboardAccessProvider>
+        <LaunchLoadingProvider><ConfiguredApp /></LaunchLoadingProvider>
+      </DashboardAccessProvider>
+    </AuthProvider>
+  );
+}
+
+function ConfiguredApp() {
+  const { loading, user, profile } = useAuth();
+  const { pending } = useLaunchLoadingState();
+  const appReady = !loading && (!user || Boolean(profile)) && !pending;
+  return (
+    <>
+      <LaunchAdvert appReady={appReady} sessionReady={!loading && Boolean(user)} />
       <InstallPrompt />
       <Routes>
         <Route path="/login" element={<Login />} />
@@ -261,7 +276,6 @@ export default function App() {
 
         <Route path="*" element={<NotFound />} />
       </Routes>
-      </DashboardAccessProvider>
-    </AuthProvider>
+    </>
   );
 }

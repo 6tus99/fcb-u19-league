@@ -2,8 +2,10 @@ import React from 'react';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import Typography from '@mui/material/Typography';
+import { useLaunchPageLoading } from '../context/LaunchLoadingContext';
 
 export default function LoadingSpinner({ message = 'Loading…' }) {
+  useLaunchPageLoading(true);
   return (
     <Box
       sx={{

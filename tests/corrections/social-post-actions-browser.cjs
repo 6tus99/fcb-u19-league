@@ -90,46 +90,51 @@ const path = require('node:path');
     const emptyCard = page.locator(`[data-post-card="${otherPostId}"]`);
     const actionNames = ['Like, 12', 'React, 10', 'Comment, 11', 'Gift'];
 
-    for (const width of [320, 375, 390]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.waitForTimeout(120);
-      for (const card of [likedCard, emptyCard]) {
-        const cardBox = await card.boundingBox();
-        const actions = card.locator('[data-post-actions]');
-        assert.ok(cardBox, 'post card should be visible');
-        assert.equal(await actions.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 2);
-        assert.equal(await actions.getByRole('button').count(), 4);
-        const actionBox = await actions.boundingBox();
-        assert.ok(actionBox.x >= cardBox.x && actionBox.x + actionBox.width <= cardBox.x + cardBox.width, `actions stay inside card at ${width}px`);
+    for (const theme of ['light', 'dark']) {
+      const switchLabel = theme === 'light' ? 'Switch to light theme' : 'Switch to dark theme';
+      const switchButton = page.getByRole('button', { name: switchLabel, exact: true });
+      if (await switchButton.count()) await switchButton.click();
+      for (const width of [320, 375, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.waitForTimeout(120);
+        for (const card of [likedCard, emptyCard]) {
+          const cardBox = await card.boundingBox();
+          const actions = card.locator('[data-post-actions]');
+          assert.ok(cardBox, 'post card should be visible');
+          assert.equal(await actions.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 2);
+          assert.equal(await actions.getByRole('button').count(), 4);
+          const actionBox = await actions.boundingBox();
+          assert.ok(actionBox.x >= cardBox.x && actionBox.x + actionBox.width <= cardBox.x + cardBox.width, `actions stay inside card at ${width}px`);
 
-        for (const button of await actions.getByRole('button').all()) {
-          const buttonBox = await button.boundingBox();
-          assert.ok(buttonBox.height >= 44, `tap target is at least 44px high at ${width}px`);
-          assert.ok(buttonBox.x >= cardBox.x && buttonBox.x + buttonBox.width <= cardBox.x + cardBox.width, `button stays inside card at ${width}px`);
-          assert.ok(await button.evaluate(el => el.scrollWidth <= el.clientWidth), `button content does not overflow at ${width}px`);
-          const icon = button.locator('.MuiButton-startIcon');
-          const label = button.locator('[data-action-label]');
-          const count = button.locator('[data-action-count]');
-          const iconBox = await icon.boundingBox();
-          const labelBox = await label.boundingBox();
-          assert.ok(iconBox && labelBox && iconBox.x + iconBox.width <= labelBox.x, `icon and label remain separate at ${width}px`);
-          if (await count.count()) {
-            const countBox = await count.boundingBox();
-            assert.ok(countBox && labelBox.x + labelBox.width <= countBox.x, `label and count remain separate at ${width}px`);
+          for (const button of await actions.getByRole('button').all()) {
+            const buttonBox = await button.boundingBox();
+            assert.ok(buttonBox.height >= 44, `tap target is at least 44px high at ${width}px`);
+            assert.ok(buttonBox.x >= cardBox.x && buttonBox.x + buttonBox.width <= cardBox.x + cardBox.width, `button stays inside card at ${width}px`);
+            assert.ok(await button.evaluate(el => el.scrollWidth <= el.clientWidth), `button content does not overflow at ${width}px`);
+            const icon = button.locator('.MuiButton-startIcon');
+            const label = button.locator('[data-action-label]');
+            const count = button.locator('[data-action-count]');
+            const iconBox = await icon.boundingBox();
+            const labelBox = await label.boundingBox();
+            assert.ok(iconBox && labelBox && iconBox.x + iconBox.width <= labelBox.x, `icon and label remain separate at ${width}px`);
+            if (await count.count()) {
+              const countBox = await count.boundingBox();
+              assert.ok(countBox && labelBox.x + labelBox.width <= countBox.x, `label and count remain separate at ${width}px`);
+            }
           }
         }
+        for (const name of actionNames) assert.ok(await likedCard.getByRole('button', { name }).isVisible(), `${name} remains visible at ${width}px`);
+        assert.equal(await emptyCard.getByRole('button', { name: 'Like', exact: true }).isVisible(), true);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `page has no horizontal overflow at ${width}px`);
+        if (width === 375) {
+          const dismissInstall = page.getByRole('button', { name: 'Dismiss install suggestion' });
+          if (await dismissInstall.count()) await dismissInstall.click();
+          const artifacts = path.join(__dirname, 'artifacts');
+          fs.mkdirSync(artifacts, { recursive: true });
+          await page.screenshot({ path: path.join(artifacts, `social-post-actions-375-${theme}.png`), fullPage: true });
+        }
+        console.log(`PASS ${theme} ${width}px: populated liked/unliked cards, two-column actions, separated content, 44px targets, no overflow`);
       }
-      for (const name of actionNames) assert.ok(await likedCard.getByRole('button', { name }).isVisible(), `${name} remains visible at ${width}px`);
-      assert.equal(await emptyCard.getByRole('button', { name: 'Like', exact: true }).isVisible(), true);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `page has no horizontal overflow at ${width}px`);
-      if (width === 375) {
-        const dismissInstall = page.getByRole('button', { name: 'Dismiss install suggestion' });
-        if (await dismissInstall.count()) await dismissInstall.click();
-        const artifacts = path.join(__dirname, 'artifacts');
-        fs.mkdirSync(artifacts, { recursive: true });
-        await page.screenshot({ path: path.join(artifacts, 'social-post-actions-375.png'), fullPage: true });
-      }
-      console.log(`PASS ${width}px: populated liked/unliked cards, two-column actions, separated content, 44px targets, no overflow`);
     }
 
     await page.setViewportSize({ width: 768, height: 900 });

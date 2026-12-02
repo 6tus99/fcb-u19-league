@@ -19,7 +19,7 @@ import { formatDate } from '../../utils/standings';
 import supabase from '../../lib/supabase';
 
 export default function AdminDashboard() {
-  const [counts, setCounts] = useState({ users: 0, teams: 0, scheduled: 0, live: 0, finished: 0, news: 0, officials: 0 });
+  const [counts, setCounts] = useState({ users: 0, teams: 0, scheduled: 0, live: 0, finkished: 0, news: 0, officials: 0 });
   const [teams, setTeams] = useState([]);
   const [recent, setRecent] = useState([]);
   const [pending, setPending] = useState([]);

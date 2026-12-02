@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 // Shared activity timer: floating shortcuts use three seconds; navigation
 // labels use five seconds. Every interaction starts a fresh timeout.
-export default function useAutoHideShortcut(enabled, pageKey, delay = 3000) {
+export default function useAutoHideShortcut(enabled, pageKey, delay = 3000, ignoreActivitySelector = '') {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -11,8 +11,9 @@ export default function useAutoHideShortcut(enabled, pageKey, delay = 3000) {
       return undefined;
     }
     let timer;
-    const reveal = () => {
+    const reveal = (event) => {
       if (document.visibilityState === 'hidden') return;
+      if (ignoreActivitySelector && event?.target instanceof Element && event.target.closest(ignoreActivitySelector)) return;
       clearTimeout(timer);
       setVisible(true);
       timer = window.setTimeout(() => setVisible(false), delay);
@@ -34,7 +35,7 @@ export default function useAutoHideShortcut(enabled, pageKey, delay = 3000) {
       window.removeEventListener('pageshow', reveal);
       document.removeEventListener('visibilitychange', reveal);
     };
-  }, [enabled, pageKey, delay]);
+  }, [enabled, pageKey, delay, ignoreActivitySelector]);
 
   return enabled && visible;
 }

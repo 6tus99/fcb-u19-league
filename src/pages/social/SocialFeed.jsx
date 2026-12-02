@@ -30,9 +30,11 @@ import InsertEmoticonRounded from '@mui/icons-material/InsertEmoticonRounded';
 import MicRounded from '@mui/icons-material/MicRounded';
 import FiberManualRecordRounded from '@mui/icons-material/FiberManualRecordRounded';
 import CancelRounded from '@mui/icons-material/CancelRounded';
+import CloseRounded from '@mui/icons-material/CloseRounded';
 import supabase from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import timeAgo from '../../utils/timeAgo';
+import { useLaunchPageLoading } from '../../context/LaunchLoadingContext';
 import { useMemberInfo, memberName, memberAvatar } from '../../utils/members';
 
 const ROLE_LABEL = {
@@ -70,6 +72,7 @@ export default function SocialFeed() {
   const [commentsByPost, setCommentsByPost] = useState({});
   const [openComments, setOpenComments] = useState(null);
   const [loading, setLoading] = useState(true);
+  useLaunchPageLoading(loading);
   const [error, setError] = useState('');
   const [points, setPoints] = useState(null);
   const [reactionsByPost, setReactionsByPost] = useState({});
@@ -87,6 +90,7 @@ export default function SocialFeed() {
   const [media, setMedia] = useState(null); // { url, type }
   const [uploading, setUploading] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
   const fileRef = useRef(null);
   const [fileKind, setFileKind] = useState('image');
 
@@ -96,6 +100,17 @@ export default function SocialFeed() {
   const [giftMsg, setGiftMsg] = useState('');
   const [giftBusy, setGiftBusy] = useState(false);
   const [snack, setSnack] = useState(null);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('social-composer-state', { detail: { open: composerOpen } }));
+    return () => window.dispatchEvent(new CustomEvent('social-composer-state', { detail: { open: false } }));
+  }, [composerOpen]);
+
+  useEffect(() => {
+    const openComposer = () => setComposerOpen(true);
+    window.addEventListener('open-social-composer', openComposer);
+    return () => window.removeEventListener('open-social-composer', openComposer);
+  }, []);
 
   const load = useCallback(async () => {
     if (!me) return;
@@ -214,50 +229,63 @@ export default function SocialFeed() {
   }, [load, me]);
 
   const pickFile = (kind) => {
+    if (uploading || posting) return;
     setFileKind(kind);
-    fileRef.current?.click();
+    if (fileRef.current) {
+      fileRef.current.accept = kind === 'image' ? 'image/*' : 'video/*';
+      fileRef.current.click();
+    }
   };
 
-  const onFile = async (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
-    if (f.size > MAX_BYTES) {
+  const onFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || uploading || posting) return;
+    if (file.size > MAX_BYTES) {
       setSnack({ severity: 'error', text: 'Too big — max 40 MB.' });
       return;
     }
-    const ext = (f.name.split('.').pop() || (fileKind === 'image' ? 'jpg' : 'mp4')).toLowerCase();
-    setUploading(true);
-    const path = `${me}/${Date.now()}.${ext}`;
-    const { error: upErr } = await supabase.storage
-      .from('social-media')
-      .upload(path, f);
-    setUploading(false);
-    if (upErr) {
-      setSnack({ severity: 'error', text: upErr.message });
+    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : null;
+    if (!kind) {
+      setSnack({ severity: 'error', text: 'Choose an image or video file.' });
       return;
     }
-    const { data } = supabase.storage.from('social-media').getPublicUrl(path);
-    setMedia({ url: data.publicUrl, type: fileKind });
+    const ext = (file.name.split('.').pop() || (kind === 'image' ? 'jpg' : 'mp4')).toLowerCase().replace(/[^a-z0-9]/g, '');
+    setUploading(true);
+    try {
+      const path = `${me}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const { error: uploadError } = await supabase.storage.from('social-media').upload(path, file, { contentType: file.type });
+      if (uploadError) throw uploadError;
+      const { data } = supabase.storage.from('social-media').getPublicUrl(path);
+      if (!data?.publicUrl) throw new Error('Could not create the media URL. Please retry.');
+      setMedia({ url: data.publicUrl, type: kind });
+    } catch (error) {
+      setSnack({ severity: 'error', text: error.message || 'Upload failed. Please retry.' });
+    } finally {
+      setUploading(false);
+    }
   };
 
   const post = async () => {
     if ((!body.trim() && !media) || uploading || posting) return;
     setPosting(true);
-    const { error: insErr } = await supabase.from('posts').insert({
-      user_id: me,
-      body: body.trim() || null,
-      media_url: media?.url || null,
-      media_type: media?.type || null,
-    });
-    setPosting(false);
-    if (insErr) {
-      setSnack({ severity: 'error', text: insErr.message });
-      return;
+    try {
+      const { error: insertError } = await supabase.from('posts').insert({
+        user_id: me,
+        body: body.trim() || null,
+        media_url: media?.url || null,
+        media_type: media?.type || null,
+      });
+      if (insertError) throw insertError;
+      setBody('');
+      setMedia(null);
+      setComposerOpen(false);
+      load();
+    } catch (error) {
+      setSnack({ severity: 'error', text: error.message || 'Could not publish the post. Your draft has been kept.' });
+    } finally {
+      setPosting(false);
     }
-    setBody('');
-    setMedia(null);
-    load();
   };
 
   const toggleLike = async (postId) => {
@@ -367,7 +395,7 @@ export default function SocialFeed() {
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <IconButton component={RouterLink} to="/news" aria-label="Back to News" size="small" sx={{ color: 'primary.main' }}><ArrowBackIosRounded fontSize="small" /></IconButton>
-          <Typography variant="h5" sx={{ fontWeight: 900 }}>kuma-stand</Typography>
+          <Typography variant="h5" sx={{ fontWeight: 900 }}>Pa-Stand</Typography>
         </Box>
         <Chip
           icon={<CardGiftcardRounded />}
@@ -448,22 +476,25 @@ export default function SocialFeed() {
       )}
 
       {/* ---------------- composer ---------------- */}
-      <Box
-        sx={{
-          border: 1,
-          borderColor: 'divider',
-          borderRadius: 3,
-          p: 1.5,
-          bgcolor: 'background.paper',
-          mt: 2,
-          mb: 2,
-        }}
+      <Dialog
+        open={composerOpen}
+        onClose={() => setComposerOpen(false)}
+        maxWidth="sm"
+        fullWidth
+        aria-labelledby="social-composer-title"
       >
-        <Box sx={{ display: 'flex', gap: 1.5 }}>
+        <DialogTitle id="social-composer-heading" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 900 }}>
+          <Box component="span" id="social-composer-title">Create a post</Box>
+          <IconButton aria-label="Close post composer" onClick={() => setComposerOpen(false)} edge="end">
+            <CloseRounded />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Box sx={{ display: 'flex', gap: 1.5 }}>
           <Avatar src={profile.avatar_url || undefined} sx={{ width: 40, height: 40, bgcolor: 'primary.main', fontWeight: 800 }}>
             {(profile.full_name || profile.email || '?').slice(0, 1).toUpperCase()}
           </Avatar>
-          <Box sx={{ flex: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
             <TextField
               fullWidth
               multiline
@@ -471,6 +502,7 @@ export default function SocialFeed() {
               placeholder="What's happening in the league?"
               value={body}
               onChange={(e) => setBody(e.target.value.slice(0, 1000))}
+              disabled={posting}
               size="small"
             />
             {media && (
@@ -482,6 +514,7 @@ export default function SocialFeed() {
                 )}
                 <IconButton
                   size="small"
+                  disabled={uploading || posting}
                   onClick={() => setMedia(null)}
                   sx={{ position: 'absolute', top: 4, right: 4, bgcolor: 'rgba(0,0,0,0.6)', color: '#fff' }}
                 >
@@ -494,7 +527,7 @@ export default function SocialFeed() {
                 size="small"
                 startIcon={<PhotoCameraRounded />}
                 onClick={() => pickFile('image')}
-                disabled={uploading}
+                disabled={uploading || posting}
               >
                 Photo
               </Button>
@@ -502,7 +535,7 @@ export default function SocialFeed() {
                 size="small"
                 startIcon={<VideocamRounded />}
                 onClick={() => pickFile('video')}
-                disabled={uploading}
+                disabled={uploading || posting}
               >
                 Video
               </Button>
@@ -518,8 +551,23 @@ export default function SocialFeed() {
               </Button>
             </Box>
           </Box>
-        </Box>
-      </Box>
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ justifyContent: 'space-between', px: 3, pb: 2 }}>
+          <Button
+            color="error"
+            disabled={uploading || posting || (!body && !media)}
+            onClick={() => {
+              setBody('');
+              setMedia(null);
+              setComposerOpen(false);
+            }}
+          >
+            Discard draft
+          </Button>
+          <Button onClick={() => setComposerOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
 
       {/* ---------------- gift dialog ---------------- */}
       <Dialog open={Boolean(giftTarget)} onClose={() => setGiftTarget(null)} maxWidth="xs" fullWidth>
