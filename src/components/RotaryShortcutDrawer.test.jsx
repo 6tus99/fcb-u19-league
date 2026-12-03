@@ -71,12 +71,12 @@ test('all three current shortcuts are visible and directly activate on tap', () 
   expect(actions[0]).toHaveBeenCalledTimes(1);
 });
 
-test('crescent-only handle has no arrow, flag, spot or filled background', () => {
+test('closed handle keeps its crescent with no arrow or filled tab', () => {
   render(false);
   const handle = byLabel('Show shortcuts');
   expect(handle.querySelector('[data-crescent-handle]')).not.toBeNull();
-  expect(handle.querySelector('circle')).toBeNull();
-  expect([...handle.querySelectorAll('path')].map(p => p.getAttribute('d'))).toEqual(['M27 4Q2 24 27 44', 'M27 4Q2 24 27 44']);
+  expect(handle.querySelector('[data-crescent-count-ball] circle')).not.toBeNull();
+  expect([...handle.querySelectorAll('svg > path')].map(p => p.getAttribute('d'))).toEqual(['M27 4Q2 24 27 44', 'M27 4Q2 24 27 44']);
   expect(handle.querySelector('svg').getAttribute('fill')).toBe('none');
   click(handle); expect(toggle).toHaveBeenCalledWith(true);
 });
@@ -94,4 +94,16 @@ test('open drawer replaces crescent and number with only the centred close arrow
   expect(host.querySelector('[data-crescent-count]')).toBeNull();
   expect(host.querySelector('[data-open-drawer-arrow]')).not.toBeNull();
   click(byLabel('Hide shortcuts')); expect(toggle).toHaveBeenCalledWith(false);
+});
+
+test('the round count matches the bell colours without football markings', () => {
+  render(false);
+  const ball = host.querySelector('[data-crescent-count-ball]');
+  expect(ball.querySelector('circle').getAttribute('fill')).toBe('#b4ed00');
+  expect(ball.querySelector('path')).toBeNull();
+  expect(ball.querySelector('[data-crescent-count]').getAttribute('fill')).toBe('#102139');
+  expect(ball.querySelector('[data-crescent-count]').textContent).toBe('2');
+  render(true);
+  expect(host.querySelector('[data-crescent-count-ball]')).toBeNull();
+  expect(host.querySelector('[data-open-drawer-arrow]')).not.toBeNull();
 });

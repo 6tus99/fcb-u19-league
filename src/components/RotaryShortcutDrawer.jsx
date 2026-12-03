@@ -175,11 +175,14 @@ export default function RotaryShortcutDrawer({ open, onToggle, items, activityCo
             <path d="M27 4Q2 24 27 44" stroke="#07172e" strokeWidth="6" strokeLinecap="round" />
             <path d="M27 4Q2 24 27 44" stroke="#b4ed00" strokeWidth="3.5" strokeLinecap="round" />
             {activityCount > 0 && (
-              <text data-crescent-count x="24" y="24" textAnchor="middle" dominantBaseline="central"
-                fill="#f5ffe7" stroke="#07172e" strokeWidth="2.5" paintOrder="stroke"
-                fontSize={activityCount > 99 ? 8 : 10} fontWeight="800" fontFamily="Arial, sans-serif">
-                {activityCount > 99 ? '99+' : activityCount}
-              </text>
+              <g data-crescent-count-ball>
+                <circle cx="24" cy="24" r="8" fill="#b4ed00" stroke="#07172e" strokeWidth="1" />
+                <text data-crescent-count x="24" y="24" textAnchor="middle" dominantBaseline="central"
+                  fill="#102139"
+                  fontSize={activityCount > 99 ? 6.5 : 9} fontWeight="900" fontFamily="Arial, sans-serif">
+                  {activityCount > 99 ? '99+' : activityCount}
+                </text>
+              </g>
             )}
           </svg>
           )}

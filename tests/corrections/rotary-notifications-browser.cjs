@@ -112,11 +112,13 @@ const shot = async (page, name) => { await page.waitForTimeout(300); return page
         const bell=page.locator('button[data-new-notifications]');await bell.waitFor();await page.waitForFunction(()=>Boolean(document.querySelector('button[data-new-notifications]') && !document.querySelector('button[data-new-notifications]').disabled));
         const arrow=page.locator('#shortcut-tray-toggle');
         assert.equal(await arrow.locator('[data-crescent-handle]').count(),1);
+        await page.waitForFunction(()=>document.querySelector('[data-crescent-count-ball] circle'));
+        assert.equal(await arrow.locator('[data-crescent-count-ball] circle').getAttribute('fill'),'#b4ed00');
         await page.waitForFunction(()=>document.querySelector('[data-crescent-count]')?.textContent.trim()==='3');
         const handleSize=await arrow.boundingBox();assert.ok(handleSize.width>=78&&handleSize.height>=90);
         const numberRect=await arrow.locator('[data-crescent-count]').boundingBox();
         assert.ok(numberRect.x>=handleSize.x && numberRect.x+numberRect.width<=handleSize.x+handleSize.width,'count inside handle');
-        if(width===375) await shot(page,'open-arrow-closed-'+theme+'-'+reducedMotion);
+        if(width===375) await shot(page,'green-count-closed-'+theme+'-'+reducedMotion);
         await arrow.click();await sleep(500);
         assert.equal(await page.getByRole('navigation',{name:'Main navigation'}).getAttribute('data-navigation-mode'),'icons');
         const activeNav=page.getByRole('navigation',{name:'Main navigation'}).locator('[aria-current="page"]');
@@ -161,14 +163,14 @@ const shot = async (page, name) => { await page.waitForTimeout(300); return page
         await page.getByRole('group',{name:'Choose a shortcut'}).press('ArrowUp');await sleep(1000);
         await page.clock.runFor(12000);assert.equal(await arrow.getAttribute('aria-expanded'),'true');
         await fit(page);
-        if(width===375) await shot(page,'open-arrow-home-'+theme+'-'+reducedMotion);
+        if(width===375) await shot(page,'green-count-home-'+theme+'-'+reducedMotion);
         await messages.click();await page.waitForURL('**/messages');await page.waitForFunction(()=>document.querySelector('#shortcut-tray-toggle')?.getAttribute('aria-expanded')==='false');assert.equal(await arrow.getAttribute('aria-expanded'),'false');
         await page.goto(base+'/social');await page.locator('[data-post-card]').first().waitFor();await arrow.click();await sleep(500);
         if(width===375) {
           const cardStyle=await page.locator('[data-post-card]').first().evaluate(e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,text:s.color};});
           assert.equal(cardStyle.bg,theme==='dark'?'rgb(16, 30, 64)':'rgb(177, 202, 220)');
           assert.equal(cardStyle.text,theme==='dark'?'rgb(242, 245, 255)':'rgb(16, 43, 72)');
-          await shot(page,'open-arrow-social-'+theme+'-'+reducedMotion);
+          await shot(page,'green-count-social-'+theme+'-'+reducedMotion);
         }
         const create=page.locator('[data-rotary-item="create"]');await create.click();const composer=page.getByRole('dialog',{name:'Create a post',exact:true});await composer.waitFor();assert.equal(await page.locator('#shortcut-tray-toggle').count(),0);await composer.getByRole('button',{name:'Close',exact:true}).click();await composer.waitFor({state:'hidden'});
         await arrow.press('Escape');assert.equal(await arrow.getAttribute('aria-expanded'),'false');
