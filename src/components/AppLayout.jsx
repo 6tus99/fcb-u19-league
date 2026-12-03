@@ -22,12 +22,11 @@ import DialogActions from '@mui/material/DialogActions';
 import Alert from '@mui/material/Alert';
 import TextField from '@mui/material/TextField';
 import Snackbar from '@mui/material/Snackbar';
-import Fab from '@mui/material/Fab';
 import LeagueLogo from './LeagueLogo';
+import RotaryShortcutDrawer from './RotaryShortcutDrawer';
+import useAutoRefresh from '../hooks/useAutoRefresh';
 import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import ArrowBackIosRounded from '@mui/icons-material/ArrowBackIosRounded';
-import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
-import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import HomeRounded from '@mui/icons-material/HomeRounded';
 import LightModeRounded from '@mui/icons-material/LightModeRounded';
 import DarkModeRounded from '@mui/icons-material/DarkModeRounded';
@@ -39,7 +38,6 @@ import StadiumRounded from '@mui/icons-material/StadiumRounded';
 import LeaderboardRounded from '@mui/icons-material/LeaderboardRounded';
 import NewspaperRounded from '@mui/icons-material/NewspaperRounded';
 import AddRounded from '@mui/icons-material/AddRounded';
-import SportsSoccerRounded from '@mui/icons-material/SportsSoccerRounded';
 import { navigationItemActive, communityShortcut } from '../utils/navigationSections';
 import AddPhotoAlternateRounded from '@mui/icons-material/AddPhotoAlternateRounded';
 import { useAuth } from '../context/AuthContext';
@@ -101,43 +99,6 @@ const NAV = {
 
 const NAV_ICONS = { '/fan': HomeRounded, '/social': StadiumRounded, '/standings': LeaderboardRounded, '/news': NewspaperRounded };
 
-// The arrow is the only visibility control. Each shortcut kicks off from
-// the same anchor, then drops into its own position with one soft bounce.
-const DRAWER_BOTTOM = 'max(calc(196px + env(safe-area-inset-bottom, 0px)), calc(50dvh - 24px))';
-const shortcutStyle = (visible, slot) => ({
-  position: 'absolute',
-  right: 8,
-  top: 60 + slot * 60,
-  zIndex: 1,
-  width: 48,
-  height: 48,
-  minHeight: 48,
-  bgcolor: 'primary.main',
-  color: '#17276a',
-  border: '2px solid rgba(255,255,255,0.4)',
-  boxShadow: '0 5px 14px rgba(5,15,40,0.3)',
-  opacity: visible ? 1 : 0,
-  visibility: visible ? 'visible' : 'hidden',
-  pointerEvents: visible ? 'auto' : 'none',
-  transformOrigin: 'center',
-  transform: visible ? 'translateY(0) scale(1) rotate(0deg)'
-    : `translateY(-${60 + slot * 60}px) scale(0.15) rotate(-100deg)`,
-  transition: visible ? 'box-shadow 180ms ease, background-color 180ms ease'
-    : `transform 260ms cubic-bezier(.55,0,.8,.4) ${(2 - slot) * 40}ms, opacity 180ms ease ${(2 - slot) * 40}ms, visibility 0s linear 350ms`,
-  animation: visible ? `football-drop-${slot} 580ms cubic-bezier(.2,.75,.25,1) ${slot * 80}ms both` : 'none',
-  [`@keyframes football-drop-${slot}`]: {
-    '0%': { opacity: 0, transform: `translateY(-${60 + slot * 60}px) scale(.18) rotate(-100deg)` },
-    '65%': { opacity: 1, transform: 'translateY(7px) scale(1.04,.94) rotate(7deg)' },
-    '83%': { opacity: 1, transform: 'translateY(-4px) scale(.98,1.02) rotate(-3deg)' },
-    '100%': { opacity: 1, transform: 'translateY(0) scale(1) rotate(0deg)' },
-  },
-  '&:hover': { bgcolor: 'primary.main', boxShadow: '0 0 0 4px rgba(143,194,68,.24), 0 6px 18px rgba(5,15,40,.35)' },
-  '&:focus-visible': { outline: '3px solid #fff', outlineOffset: 3 },
-  '@media (prefers-reduced-motion: reduce)': {
-    animation: 'none', transition: 'none', transform: 'none',
-  },
-});
-
 const ROLE_LABEL = {
   admin: 'League Admin',
   commissioner: 'Commissioner',
@@ -186,7 +147,14 @@ export default function AppLayout() {
   const showBetting = !location.pathname.startsWith('/fan/betting') && !/^\/messages\/.+/.test(location.pathname);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
-  const shortcutsApplicable = Boolean(shortcut) || showBetting || isKumaStand;
+  const inConversation = /^\/messages\/.+/.test(location.pathname);
+  const shortcutsApplicable = !inConversation;
+  const [bellActivity, setBellActivity] = useState(0);
+  useEffect(() => {
+    const update = (event) => setBellActivity(Number(event.detail?.count) || 0);
+    window.addEventListener('notification-attention', update);
+    return () => window.removeEventListener('notification-attention', update);
+  }, []);
   const shortcutTrayVisible = drawerOpen && !composerOpen;
 
   useEffect(() => {
@@ -368,6 +336,7 @@ export default function AppLayout() {
       .is('read_at', null);
     setUnreadMsgs(count || 0);
   }, [profile?.id]);
+  useAutoRefresh(loadUnread, 15000);
 
   useEffect(() => {
     if (!profile?.id) return undefined;
@@ -491,7 +460,7 @@ export default function AppLayout() {
           content: '""', position: 'fixed', inset: 0, zIndex: -1, pointerEvents: 'none',
           backgroundImage: `${mode === 'dark'
             ? 'linear-gradient(rgba(5,14,35,0.48), rgba(5,14,35,0.26) 50%, rgba(5,14,35,0.54))'
-            : 'linear-gradient(rgba(244,248,251,0.64), rgba(244,248,251,0.38) 50%, rgba(244,248,251,0.70))'}, url(${kumaStandStadium})`,
+            : 'linear-gradient(rgba(12,31,53,0.24), rgba(12,31,53,0.08) 50%, rgba(12,31,53,0.30))'}, url(${kumaStandStadium})`,
           backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat',
         } }),
         backgroundAttachment: 'fixed',
@@ -552,7 +521,7 @@ export default function AppLayout() {
                   fontWeight: 700,
                   mt: 0.25,
                   bgcolor: mode === 'dark' ? 'rgba(255,255,255,0.16)' : 'rgba(16,29,74,0.12)',
-                  color: mode === 'dark' ? '#ffffff' : '#101d4a',
+                  color: 'headerText',
                   // On phones the chip makes no room for the league name,
                   // so it moves out of the header — the role is still
                   // obvious from the pages and the dashboard button.
@@ -609,8 +578,8 @@ export default function AppLayout() {
                           '&:hover': { bgcolor: 'rgba(23,39,106,0.88)' },
                         }
                     : {
-                        color: mode === 'dark' ? '#ffffff' : '#17276a',
-                        borderColor: mode === 'dark' ? 'rgba(255,255,255,0.55)' : 'rgba(23,39,106,0.45)',
+                        color: 'headerText',
+                        borderColor: mode === 'dark' ? 'rgba(225,239,247,.6)' : 'rgba(16,43,72,.5)',
                         '&:hover': mode === 'dark'
                           ? { borderColor: '#ffffff', bgcolor: 'rgba(255,255,255,0.12)' }
                           : { borderColor: '#17276a', bgcolor: 'rgba(23,39,106,0.06)' },
@@ -634,7 +603,7 @@ export default function AppLayout() {
             {profile.avatar_url ? (
               <Avatar src={profile.avatar_url} sx={{ width: 34, height: 34 }} />
             ) : (
-              <Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', color: '#17276a', fontSize: 13, fontWeight: 800 }}>{initials}</Avatar>
+              <Avatar sx={{ width: 34, height: 34, bgcolor: '#b4ed00', color: '#102139', fontSize: 13, fontWeight: 800 }}>{initials}</Avatar>
             )}
           </IconButton>
         </Toolbar>
@@ -663,15 +632,11 @@ export default function AppLayout() {
                   borderRadius: 2,
                   fontSize: { xs: 12.5, sm: 14 },
                   fontWeight: active ? 800 : 600,
-                  color: 'primary.main',
-                  bgcolor: active
-                    ? mode === 'dark'
-                      ? 'rgba(74,222,128,0.22)'
-                      : 'rgba(118,165,46,0.20)'
-                    : 'transparent',
+                  color: active ? '#09142b' : mode === 'dark' ? '#b4c2dc' : '#294762',
+                  bgcolor: active ? '#b4ed00' : 'transparent',
                   whiteSpace: 'nowrap',
                   '&:hover': {
-                    bgcolor: mode === 'dark' ? 'rgba(74,222,128,0.14)' : 'rgba(118,165,46,0.10)',
+                    bgcolor: active ? '#c2f52e' : 'rgba(160,183,216,.12)',
                   },
                 }}
               >
@@ -681,7 +646,7 @@ export default function AppLayout() {
                     max={99}
                     sx={{
                       '& .MuiBadge-badge': {
-                        bgcolor: 'primary.main',
+                        bgcolor: '#b4ed00',
                         color: '#17276a',
                         fontWeight: 800,
                         fontSize: 11,
@@ -705,107 +670,25 @@ export default function AppLayout() {
       </Container>
 
       {shortcutsApplicable && !composerOpen && (
-        <Box
-          data-football-drawer
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setDrawerOpen(false);
-              document.getElementById('shortcut-tray-toggle')?.focus();
-            }
-          }}
-          sx={{
-            position: 'fixed',
-            right: 'env(safe-area-inset-right, 0px)',
-            bottom: DRAWER_BOTTOM,
-            width: 64,
-            height: 48,
-            zIndex: 1200,
-            pointerEvents: 'none',
-          }}
-        >
-          <Box id="shortcut-tray" aria-hidden={!shortcutTrayVisible} sx={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-            {isKumaStand && (
-              <Fab
-                aria-label="Create post"
-                title="Create post"
-                aria-hidden={!shortcutTrayVisible}
-                tabIndex={shortcutTrayVisible ? 0 : -1}
-                data-create-post-shortcut="true"
-                onClick={() => window.dispatchEvent(new Event('open-social-composer'))}
-                sx={shortcutStyle(shortcutTrayVisible, 0)}
-              >
-                <AddRounded />
-              </Fab>
-            )}
-            {shortcut && (
-              <Fab component={RouterLink} to={shortcut.to}
-                aria-label={`Open ${shortcut.label}`} title={shortcut.label}
-                aria-hidden={!shortcutTrayVisible} tabIndex={shortcutTrayVisible ? 0 : -1}
-                data-community-shortcut="true"
-                sx={shortcutStyle(shortcutTrayVisible, isKumaStand ? 1 : 0)}>
-                <Badge badgeContent={unreadMsgs} max={99} sx={{ '& .MuiBadge-badge': {
-                  bgcolor: 'primary.main', color: '#17276a', fontWeight: 800, border: '1.5px solid #17276a',
-                } }}>
-                  {shortcut.to === '/messages' ? <ChatRounded fontSize="small" /> : <StadiumRounded fontSize="small" />}
-                </Badge>
-              </Fab>
-            )}
-            {showBetting && (
-              <Fab
-                component={RouterLink}
-                to="/fan/betting"
-                aria-label="Betting board"
-                title="Betting board (virtual points)"
-                aria-hidden={!shortcutTrayVisible} tabIndex={shortcutTrayVisible ? 0 : -1}
-                data-betting-shortcut="true"
-                sx={shortcutStyle(shortcutTrayVisible, isKumaStand ? 2 : shortcut ? 1 : 0)}
-              >
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" fill="currentColor" />
-                  {[0, 60, 120, 180, 240, 300].map((a) => (
-                    <rect key={a} x="10.7" y="0.3" width="2.6" height="5.4"
-                      fill={mode === 'dark' ? '#a3d15e' : '#76a52e'} transform={`rotate(${a} 12 12)`} />
-                  ))}
-                  <circle cx="12" cy="12" r="7.4" fill={mode === 'dark' ? '#a3d15e' : '#76a52e'} />
-                  <circle cx="12" cy="12" r="5.6" fill="currentColor" />
-                  <path
-                    d="M12 8.6 L12.88 10.79 L15.23 10.95 L13.43 12.46 L14 14.75 L12 13.5 L10 14.75 L10.57 12.46 L8.77 10.95 L11.12 10.79 Z"
-                    fill={mode === 'dark' ? '#a3d15e' : '#76a52e'}
-                  />
-                </svg>
-              </Fab>
-            )}
-          </Box>
-          <IconButton
-            id="shortcut-tray-toggle"
-            aria-label={shortcutTrayVisible ? 'Hide shortcuts' : 'Show shortcuts'}
-            aria-expanded={shortcutTrayVisible}
-            aria-controls="shortcut-tray"
-            title={shortcutTrayVisible ? 'Hide shortcuts' : 'Show shortcuts'}
-            onClick={() => setDrawerOpen((open) => !open)}
-            sx={{
-              position: 'absolute',
-              right: 0,
-              top: 0,
-              pointerEvents: 'auto',
-              zIndex: 1201,
-              width: 52,
-              height: 48,
-              borderRadius: '12px 0 0 12px',
-              bgcolor: 'primary.main',
-              color: '#17276a',
-              boxShadow: '0 4px 16px rgba(5,15,40,.35)',
-              border: '1px solid rgba(255,255,255,.35)',
-              gap: 0.25,
-              '&:focus-visible': { outline: '3px solid #fff', outlineOffset: 3 },
-              '&:hover': { bgcolor: 'primary.main', filter: 'brightness(1.06)' },
-              '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-            }}
-          >
-            <SportsSoccerRounded aria-hidden="true" sx={{ fontSize: 17 }} />
-            {shortcutTrayVisible ? <ChevronRightRounded sx={{ fontSize: 20 }} /> : <ChevronLeftRounded sx={{ fontSize: 20 }} />}
-          </IconButton>
-        </Box>
+        <RotaryShortcutDrawer
+          open={shortcutTrayVisible}
+          onToggle={setDrawerOpen}
+          activityCount={unreadMsgs + bellActivity}
+          items={[
+            { id: 'create', label: 'Create post', icon: <AddRounded />, onActivate: () => {
+              if (isKumaStand) window.dispatchEvent(new Event('open-social-composer'));
+              else navigate('/social', { state: { openComposer: true } });
+            } },
+            { id: 'messages', label: 'Messages', count: unreadMsgs, icon: <ChatRounded />, onActivate: () => navigate('/messages') },
+            ...(showBetting ? [{ id: 'betting', label: 'Betting', icon: (
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 2" />
+                <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <path d="m12 7 1.5 3 3.5.5-2.5 2.4.6 3.5L12 14.8l-3.1 1.6.6-3.5L7 10.5l3.5-.5z" fill="currentColor" />
+              </svg>
+            ), onActivate: () => navigate('/fan/betting') }] : []),
+          ]}
+        />
       )}
 
       <Box

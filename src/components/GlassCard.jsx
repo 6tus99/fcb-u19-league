@@ -5,30 +5,21 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
 
-// Section accents — each resolves to a theme-aware color (brighter in dark
-// mode, deep brand shades in light mode).
+// League sections share the pitch-green identity; alerts keep semantic colours.
 const ACCENTS = {
-  green: (t) => t.palette.success.main, // #16a34a / #4ade80
-  red: (t) => t.palette.error.main, // #dc2626 / #f87171
-  yellow: (t) => t.palette.secondary.main, // #ca8a04 / #facc15
-  blue: (t) => (t.palette.mode === 'dark' ? '#8fa3e8' : '#17276a'),
-  orange: (t) => (t.palette.mode === 'dark' ? '#fb923c' : '#ea580c'),
-};
-
-const hexToRgba = (hex, a) => {
-  const h = hex.replace('#', '');
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
+  green: (t) => t.palette.primary.main,
+  red: (t) => t.palette.error.main,
+  yellow: (t) => t.palette.warning.main,
+  blue: (t) => t.palette.info.main,
+  orange: (t) => t.palette.primary.main,
 };
 
 export default function GlassCard({ title, action, children, sx, accent }) {
   const theme = useTheme();
   const dark = theme.palette.mode === 'dark';
   const baseShadow = dark
-    ? '0 10px 28px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(148, 163, 184, 0.12)'
-    : '0 1px 3px rgba(15, 23, 42, 0.06)';
+    ? '0 8px 24px rgba(2,12,24,.32), inset 0 1px 0 rgba(205,224,235,.05)'
+    : '0 5px 16px rgba(15,38,59,.16)';
   const accentColor = accent && ACCENTS[accent] ? ACCENTS[accent](theme) : null;
 
   return (
@@ -38,15 +29,12 @@ export default function GlassCard({ title, action, children, sx, accent }) {
         // dark mode: a soft blue glow from the top-left so cards read as
         // raised surfaces instead of flat patches
         backgroundImage: dark
-          ? 'linear-gradient(160deg, rgba(59, 94, 178, 0.18) 0%, rgba(17, 30, 66, 0.04) 55%)'
-          : 'none',
+          ? 'linear-gradient(145deg, rgba(51,83,155,.22), rgba(7,16,38,.25) 85%)'
+          : 'linear-gradient(145deg, rgba(160,196,219,.12), rgba(38,79,111,.04) 85%)',
         border: '1px solid',
-        borderColor: accentColor || 'cardBorder',
+        borderColor: 'cardBorder',
         backdropFilter: 'blur(8px)',
-        // accent cards get a faint halo in their own color
-        boxShadow: accentColor
-          ? `${baseShadow}, 0 0 22px ${hexToRgba(accentColor, dark ? 0.22 : 0.16)}`
-          : baseShadow,
+        boxShadow: baseShadow,
         ...(sx || {}),
       }}
     >

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import ArrowBackIosRounded from '@mui/icons-material/ArrowBackIosRounded';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
@@ -63,6 +63,8 @@ const RX_KINDS = [
 ];
 
 export default function SocialFeed() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { profile } = useAuth();
   const me = profile?.id;
 
@@ -91,6 +93,12 @@ export default function SocialFeed() {
   const [uploading, setUploading] = useState(false);
   const [posting, setPosting] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  useEffect(() => {
+    if (!location.state?.openComposer) return;
+    setComposerOpen(true);
+    const { openComposer, ...remainingState } = location.state;
+    navigate(location.pathname + location.search + location.hash, { replace: true, state: remainingState });
+  }, [location, navigate]);
   const fileRef = useRef(null);
   const [fileKind, setFileKind] = useState('image');
 
@@ -861,6 +869,10 @@ function PostCard({
         borderColor: 'divider',
         borderRadius: 3,
         bgcolor: 'background.paper',
+        backgroundImage: (theme) => theme.palette.mode === 'dark'
+          ? 'linear-gradient(145deg, rgba(43,76,143,.25), rgba(7,15,36,.24) 85%)'
+          : 'linear-gradient(145deg, rgba(167,203,226,.12), rgba(33,74,107,.04) 85%)',
+        boxShadow: '0 6px 22px rgba(6,22,38,.18)',
         p: 1.5,
         mb: 2,
       }}

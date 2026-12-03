@@ -22,12 +22,41 @@ import useAutoRefresh from '../hooks/useAutoRefresh';
 
 const PAGE_SIZE = 200;
 
+// Acknowledged badge IDs are local to this account/browser. The database
+// read_at field remains reserved for individually opened/read notices.
+function loadAcknowledged(userId) {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(`fcb-bell-ack-${userId}`) || '[]');
+    return new Set(Array.isArray(value) ? value.filter((id) => typeof id === 'string') : []);
+  } catch { return new Set(); }
+}
+function saveAcknowledged(userId, ids) {
+  try { window.localStorage.setItem(`fcb-bell-ack-${userId}`, JSON.stringify([...ids])); } catch { /* Memory fallback. */ }
+}
+async function unreadNotificationIds(userId) {
+  const rows = [];
+  for (let page = 0; ; page += 1) {
+    const result = await supabase.from('notifications').select('id, created_at')
+      .eq('user_id', userId).is('read_at', null)
+      .order('created_at', { ascending: false }).order('id', { ascending: false })
+      .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+    if (result.error) return { data: [], error: result.error };
+    rows.push(...(result.data || []));
+    if ((result.data || []).length < PAGE_SIZE) return { data: rows, error: null };
+  }
+}
+
 export default function NotificationBell() {
   const { profile } = useAuth();
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState(null);
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
+  const [newCount, setNewCount] = useState(0);
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const bellRef = useRef(null);
+  const unreadIdsRef = useRef([]);
+  const acknowledgedRef = useRef(new Set());
   const [expanded, setExpanded] = useState({});
   const [visibleEvents, setVisibleEvents] = useState({});
   const [matches, setMatches] = useState({});
@@ -43,13 +72,13 @@ export default function NotificationBell() {
     if (!profile?.id) return;
     const request = ++requestRef.current;
     setLoading(true);
+    try {
     const [responses, count] = await Promise.all([
       Promise.all(Array.from({ length: pages }, (_, page) => supabase.from('notifications')
         .select('*').eq('user_id', profile.id)
         .order('created_at', { ascending: false }).order('id', { ascending: false })
         .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1))),
-      supabase.from('notifications').select('id', { count: 'exact', head: true })
-        .eq('user_id', profile.id).is('read_at', null),
+      unreadNotificationIds(profile.id),
     ]);
     if (request !== requestRef.current) return;
     const failed = responses.find((r) => r.error);
@@ -60,7 +89,14 @@ export default function NotificationBell() {
     }
     const data = responses.flatMap((r) => r.data || []);
     setItems(data);
-    setUnread(count.count || 0);
+    const unreadRows = count.data || [];
+    unreadIdsRef.current = unreadRows.map((notice) => notice.id);
+    const currentIds = new Set(unreadIdsRef.current);
+    // Prune IDs that are now read/deleted so local storage does not grow forever.
+    acknowledgedRef.current = new Set([...acknowledgedRef.current].filter((id) => currentIds.has(id)));
+    saveAcknowledged(profile.id, acknowledgedRef.current);
+    setUnread(unreadRows.length);
+    setNewCount(unreadIdsRef.current.filter((id) => !acknowledgedRef.current.has(id)).length);
     setHasOlder((responses[responses.length - 1]?.data || []).length === PAGE_SIZE);
     setError('');
     setLoading(false);
@@ -80,12 +116,21 @@ export default function NotificationBell() {
     setMatches(Object.fromEntries(fixtures.flatMap((r) => r.data || []).map((m) => [m.id, {
       ...m, title: `${names[m.home_team_id] || 'Home team'} vs ${names[m.away_team_id] || 'Away team'}`,
     }])));
+    } catch {
+      if (request === requestRef.current) setError('Could not refresh notifications. Please try again.');
+    } finally {
+      if (request === requestRef.current) { setLoading(false); setInitialLoaded(true); }
+    }
   }, [profile?.id, pages]);
 
   useEffect(() => {
     setAnchorEl(null);
     setItems([]);
     setUnread(0);
+    setNewCount(0);
+    setInitialLoaded(false);
+    unreadIdsRef.current = [];
+    acknowledgedRef.current = loadAcknowledged(profile?.id);
     setExpanded({});
     setVisibleEvents({});
     setMatches({});
@@ -105,16 +150,42 @@ export default function NotificationBell() {
   }, [profile?.id, load]);
   useAutoRefresh(load, 30000);
 
-  // Opening the bell is NOT "read all". Only the updates actually opened
-  // are marked read. Other matches keep their unread dots and badge count.
+  const openBell = useCallback((anchor) => {
+    unreadIdsRef.current.forEach((id) => acknowledgedRef.current.add(id));
+    saveAcknowledged(profile?.id, acknowledgedRef.current);
+    setNewCount(0);
+    setAnchorEl(anchor || bellRef.current);
+    // No read_at writes here: unopened notices keep their highlights.
+  }, [profile?.id]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('notification-attention', { detail: { count: newCount } }));
+  }, [newCount]);
+
+  useEffect(() => {
+    const reveal = () => openBell(bellRef.current);
+    window.addEventListener('open-notification-panel', reveal);
+    return () => window.removeEventListener('open-notification-panel', reveal);
+  }, [openBell]);
+
+  useEffect(() => {
+    const synchronize = (event) => {
+      if (event.key !== `fcb-bell-ack-${profile?.id}`) return;
+      acknowledgedRef.current = loadAcknowledged(profile?.id);
+      setNewCount(unreadIdsRef.current.filter((id) => !acknowledgedRef.current.has(id)).length);
+    };
+    window.addEventListener('storage', synchronize);
+    return () => window.removeEventListener('storage', synchronize);
+  }, [profile?.id]);
+
   const markRead = async (notifications) => {
     const ids = notifications.filter((n) => !n.read_at).map((n) => n.id);
     if (!ids.length || !profile?.id) return true;
     setMarking(true);
     const now = new Date().toISOString();
     const chunks = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
-    const results = await Promise.all(chunks.map((chunk) => supabase.from('notifications')
-      .update({ read_at: now }).eq('user_id', profile.id).in('id', chunk).is('read_at', null)));
+    const results = await Promise.all(chunks.map((chunk) => Promise.resolve(supabase.from('notifications')
+      .update({ read_at: now }).eq('user_id', profile.id).in('id', chunk).is('read_at', null)).catch((error) => ({ error }))));
     setMarking(false);
     if (results.some((r) => r.error)) {
       setError('Could not mark these updates as read. Please try again.');
@@ -137,24 +208,23 @@ export default function NotificationBell() {
   const toggleGroup = (group) => {
     const opening = !expanded[group.key];
     setExpanded((prev) => ({ ...prev, [group.key]: opening }));
-    if (opening) markRead(group.events.slice(0, visibleEvents[group.key] || 10));
   };
 
   const eventContent = (n) => (
-    <Box sx={{ width: '100%', minWidth: 0 }}>
+    <Box data-notification-id={n.id} data-notification-unread={!n.read_at} sx={{ width: '100%', minWidth: 0 }}>
       <Typography sx={{ fontWeight: n.read_at ? 600 : 800, fontSize: 14, display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
         {!n.read_at && <Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: 'primary.main', flexShrink: 0 }} />}
         {n.title}
       </Typography>
-      {n.body && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{n.body}</Typography>}
+      {n.body && !String(n.link || '').startsWith('/messages') && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{n.body}</Typography>}
       <Typography variant="caption" color="text.secondary">{formatDate(n.created_at, true)}</Typography>
     </Box>
   );
 
   return (
     <>
-      <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} size="small" aria-label="Notifications" sx={{ color: 'headerIcon' }}>
-        <Badge badgeContent={unread} max={99} color="primary" sx={{ '& .MuiBadge-badge': { bgcolor: 'primary.main', color: '#17276a' } }}>
+      <IconButton ref={bellRef} onClick={(event) => openBell(event.currentTarget)} disabled={!initialLoaded} size="small" aria-label="Notifications" data-new-notifications={newCount} sx={{ color: 'headerIcon' }}>
+        <Badge badgeContent={newCount} max={99} color="primary" sx={{ '& .MuiBadge-badge': { bgcolor: '#b4ed00', color: '#102139' } }}>
           <NotificationsNoneRounded />
         </Badge>
       </IconButton>
@@ -169,7 +239,7 @@ export default function NotificationBell() {
         {groups.length === 0 ? (
           <Box sx={{ px: 2, py: 4, textAlign: 'center' }}><Typography color="text.secondary" variant="body2">{loading ? 'Loading notifications…' : 'No notifications yet. Match updates will be grouped here.'}</Typography></Box>
         ) : groups.map((group) => {
-          if (!group.matchId) return <MenuItem key={group.key} onClick={() => openItem(group.latest)} sx={{ px: 2, py: 1.25, bgcolor: group.unread ? 'tint' : 'transparent' }}>{eventContent(group.latest)}</MenuItem>;
+          if (!group.matchId) return <MenuItem key={group.key} onClick={() => openItem(group.latest)} sx={{ px: 2, py: 1.25, bgcolor: group.unread ? 'tint' : 'transparent', borderLeft: '3px solid', borderLeftColor: group.unread ? 'primary.main' : 'transparent' }}>{eventContent(group.latest)}</MenuItem>;
           const match = matches[group.matchId];
           const title = match?.title || 'Match updates';
           const show = visibleEvents[group.key] || 10;
@@ -201,7 +271,6 @@ export default function NotificationBell() {
                   {group.events.slice(0, show).map((n) => <Button key={n.id} fullWidth onClick={() => openItem(n)} sx={{ px: 1, py: 1, textAlign: 'left', textTransform: 'none', color: 'text.primary', borderLeft: '2px solid', borderColor: n.read_at ? 'divider' : 'primary.main', borderRadius: 0, bgcolor: n.read_at ? 'transparent' : 'tint' }}>{eventContent(n)}</Button>)}
                   {group.events.length > show && <Button fullWidth size="small" onClick={() => {
                     setVisibleEvents((prev) => ({ ...prev, [group.key]: show + 10 }));
-                    markRead(group.events.slice(show, show + 10));
                   }}>Show earlier match updates</Button>}
                 </Box>
               </Collapse>
