@@ -152,17 +152,23 @@ export default function RotaryShortcutDrawer({ open, onToggle, items, activityCo
         </Box>
 
       </Box>
-      <Box sx={{ position: 'absolute', right: 0, top: 77, pointerEvents: 'none' }}>
+      <Box sx={{ position: 'absolute', right: 0, top: open ? 98 : 77, pointerEvents: 'none' }}>
         <IconButton disableRipple id="shortcut-tray-toggle" aria-label={open ? 'Hide shortcuts' : 'Show shortcuts'} aria-expanded={open} aria-controls="shortcut-tray" onClick={() => onToggle(!open)}
           title={activityCount > 0 ? `${activityCount} unread updates — ${open ? 'hide' : 'show'} shortcuts` : undefined}
-          sx={{ width: 78, height: 90, p: 0, pointerEvents: 'auto', clipPath: 'inset(0 0 0 24px)', bgcolor: 'transparent', color: dark ? '#e4f6bd' : '#b4ed00', border: 0, boxShadow: 'none',
+          sx={{ width: open ? 44 : 78, height: open ? 48 : 90, p: 0, pointerEvents: 'auto', clipPath: open ? 'none' : 'inset(0 0 0 24px)', bgcolor: 'transparent', color: dark ? '#e4f6bd' : '#b4ed00', border: 0, boxShadow: 'none',
             '&:hover, &:active, &.Mui-focusVisible': { bgcolor: 'transparent' },
             '&:focus-visible': { outline: `2px solid ${dark ? '#b4e663' : '#17276a'}`, outlineOffset: -4 },
-            '& > svg': { width: 72, height: 84, filter: activityCount > 0 ? 'drop-shadow(0 0 4px #8fc244)' : 'none',
+            '& > svg': { width: open ? 30 : 72, height: open ? 36 : 84, filter: activityCount > 0 ? 'drop-shadow(0 0 4px #8fc244)' : 'none',
               animation: activityCount > 0 ? 'drawer-chevron-glow 2.8s ease-in-out infinite' : 'none' },
             '@keyframes drawer-chevron-glow': { '0%, 100%': { opacity: 1 }, '50%': { opacity: .65, filter: 'drop-shadow(0 0 7px #b4e663)' } },
             '@media (prefers-reduced-motion: reduce)': { '& > svg': { animation: 'none' } },
           }}>
+          {open ? (
+            <svg data-open-drawer-arrow aria-hidden="true" viewBox="0 0 30 36" fill="none">
+              <path d="M11 9L20 18L11 27" stroke="#07172e" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M11 9L20 18L11 27" stroke="#e4f6bd" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          ) : (
           <svg data-crescent-handle aria-hidden="true" viewBox="0 0 36 48" fill="none" style={{ overflow: 'visible' }}>
             {/* Approved inward-bowing crescent. Both strokes trace the same
                 arc: the narrow navy under-stroke provides contrast only. */}
@@ -176,6 +182,7 @@ export default function RotaryShortcutDrawer({ open, onToggle, items, activityCo
               </text>
             )}
           </svg>
+          )}
           </IconButton>
       </Box>
     </Box>

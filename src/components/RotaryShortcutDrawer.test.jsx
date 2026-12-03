@@ -72,18 +72,26 @@ test('all three current shortcuts are visible and directly activate on tap', () 
 });
 
 test('crescent-only handle has no arrow, flag, spot or filled background', () => {
-  render();
-  const handle = byLabel('Hide shortcuts');
+  render(false);
+  const handle = byLabel('Show shortcuts');
   expect(handle.querySelector('[data-crescent-handle]')).not.toBeNull();
   expect(handle.querySelector('circle')).toBeNull();
   expect([...handle.querySelectorAll('path')].map(p => p.getAttribute('d'))).toEqual(['M27 4Q2 24 27 44', 'M27 4Q2 24 27 44']);
   expect(handle.querySelector('svg').getAttribute('fill')).toBe('none');
-  click(handle); expect(toggle).toHaveBeenCalledWith(false);
+  click(handle); expect(toggle).toHaveBeenCalledWith(true);
 });
 
-test('unread number is drawn inside the enlarged crescent even while open', () => {
-  render();
+test('unread number is drawn inside the enlarged closed crescent', () => {
+  render(false);
   const count = host.querySelector('[data-crescent-handle] [data-crescent-count]');
   expect(count.textContent).toBe('2');
   expect(count.closest('#shortcut-tray-toggle')).not.toBeNull();
+});
+
+test('open drawer replaces crescent and number with only the centred close arrow', () => {
+  render();
+  expect(host.querySelector('[data-crescent-handle]')).toBeNull();
+  expect(host.querySelector('[data-crescent-count]')).toBeNull();
+  expect(host.querySelector('[data-open-drawer-arrow]')).not.toBeNull();
+  click(byLabel('Hide shortcuts')); expect(toggle).toHaveBeenCalledWith(false);
 });
