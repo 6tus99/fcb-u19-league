@@ -8,6 +8,7 @@ import Button from '@mui/material/Button';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import ExpandLessRounded from '@mui/icons-material/ExpandLessRounded';
 import PageHeader from '../../components/PageHeader';
+import OfficialReportReview from '../../components/OfficialReportReview';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import EmptyState from '../../components/EmptyState';
 import { useAuth } from '../../context/AuthContext';
@@ -55,6 +56,7 @@ export default function MatchReports() {
   return (
     <div>
       <PageHeader title="Match Reports" subtitle="Review completed matches and finalise your reports" />
+      <OfficialReportReview />
 
       {profile?.role === 'commissioner' && <Button sx={{ mb: 2 }} onClick={() => setMineOnly(!mineOnly)}>{mineOnly ? 'Show all league reports' : 'Show only my reports'}</Button>}
       {matches.filter((m) => profile?.role === 'admin' || !mineOnly || m.commissioner_id === profile?.id).length === 0 ? (

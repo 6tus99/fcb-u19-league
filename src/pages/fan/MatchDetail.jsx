@@ -8,6 +8,7 @@ import Grid from '@mui/material/Grid';
 import GlassCard from '../../components/GlassCard';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import StatusChip from '../../components/StatusChip';
+import SharedMatchClock from '../../components/SharedMatchClock';
 import EmptyState from '../../components/EmptyState';
 import { formatDate } from '../../utils/standings';
 import supabase from '../../lib/supabase';
@@ -74,6 +75,10 @@ export default function MatchDetail() {
         ← All matches
       </Link>
 
+      {match.commissioner_summary && <Paper sx={{ p:2, mt:2, border:1, borderColor:'cardBorder' }}>
+        <Typography variant="h6">Match summary</Typography>
+        <Typography sx={{ whiteSpace:'pre-wrap',overflowWrap:'anywhere' }}>{match.commissioner_summary}</Typography>
+      </Paper>}
       <Paper
         sx={{
           mt: 1.5,
@@ -113,6 +118,7 @@ export default function MatchDetail() {
             <Typography variant="h5">{away ? away.name : 'TBD'}</Typography>
           </Box>
         </Box>
+        <SharedMatchClock match={match} />
       </Paper>
 
       <Grid container spacing={3} sx={{ mt: 1 }}>

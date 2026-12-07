@@ -28,11 +28,12 @@ import { useAuth } from '../../context/AuthContext';
 import supabase from '../../lib/supabase';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
 
-const ROLES = ['admin', 'commissioner', 'manager', 'player', 'fan', 'editor'];
+const ROLES = ['admin', 'commissioner', 'manager', 'player', 'fan', 'editor', 'official'];
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // One identity color per role — used on the avatar, the badge and the tab pill.
 const ROLE_STYLES = {
+  official: { solid: '#44752a', tint: 'rgba(143,194,68,.15)' },
   all: { solid: '#16a34a', tint: 'rgba(22, 163, 74, 0.12)' },
   admin: { solid: '#7c3aed', tint: 'rgba(124, 58, 237, 0.12)' },
   commissioner: { solid: '#2563eb', tint: 'rgba(37, 99, 235, 0.12)' },

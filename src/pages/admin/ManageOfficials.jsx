@@ -106,14 +106,14 @@ export default function ManageOfficials() {
           </TextField>
           <TextField label="Phone (optional)" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           <TextField
-            label="Link to app user (notifications)"
+            label="Link to app account"
             select
             value={form.user_id}
             onChange={(e) => setForm({ ...form, user_id: e.target.value })}
-            helperText="Linked users get a notification when assigned to a match"
+            helperText="For referees, first grant the Official role in Users, then link that account here. Commissioners keep their Commissioner role."
           >
             <MenuItem value="">— not linked —</MenuItem>
-            {users.map((u) => (
+            {users.filter((u) => u.id === form.user_id || (form.type === 'commissioner' ? u.role === 'commissioner' : u.role === 'official')).map((u) => (
               <MenuItem key={u.id} value={u.id}>
                 {u.full_name} ({u.email})
               </MenuItem>

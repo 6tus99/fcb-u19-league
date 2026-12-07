@@ -192,49 +192,23 @@ export default function ManageMatches() {
     load();
   };
 
-  // Assign an official to a match. If the official is still booked on
-  // another match that has not ended, ask to move them (clear old first).
-  const assignReferee = async (m, refId) => {
-    if (refId) {
-      const conflict = matches.find((x) => x.id !== m.id && x.referee_id === refId && x.status !== 'finished');
-      const official = officials.find((o) => o.id === refId);
-      if (conflict) {
-        const ok = window.confirm(
-          `${official?.name || 'That official'} is already assigned to ${teamName(conflict.home_team_id)} v ${teamName(
-            conflict.away_team_id
-          )} and that match has not ended. Move them to this match instead?`
-        );
-        if (!ok) return;
-        await supabase.from('matches').update({ referee_id: null }).eq('id', conflict.id);
-      }
-    }
-    const { error } = await supabase.from('matches').update({ referee_id: refId || null }).eq('id', m.id);
-    if (error) setMessage({ severity: 'error', text: error.message });
-    else setMessage({ severity: 'success', text: refId ? 'Official assigned.' : 'Official unassigned.' });
+  const assignDuty = async (m, field, refId) => {
+    const { error } = await supabase.from('matches').update({ [field]: refId || null }).eq('id',m.id);
+    setMessage({ severity: error ? 'error' : 'success', text: error?.message || 'Official assignment saved.' });
     load();
   };
-
-  // Assign a commissioner to officiate a match. Same one-at-a-time rule as
-  // officials: a commissioner can hold many matches across the season, but
-  // only one that has not ended at a time — assigning moves them.
-  const assignCommissioner = async (m, cid) => {
-    if (cid) {
-      const conflict = matches.find((x) => x.id !== m.id && x.commissioner_id === cid && x.status !== 'finished');
-      const comm = commissioners.find((c) => c.id === cid);
-      if (conflict) {
-        const ok = window.confirm(
-          `${comm?.full_name || 'That commissioner'} is already assigned to ${teamName(conflict.home_team_id)} v ${teamName(
-            conflict.away_team_id
-          )} and that match has not ended. Move them to this match instead?`
-        );
-        if (!ok) return;
-        await supabase.from('matches').update({ commissioner_id: null }).eq('id', conflict.id);
-      }
-    }
-    const { error } = await supabase.from('matches').update({ commissioner_id: cid || null }).eq('id', m.id);
-    if (error) setMessage({ severity: 'error', text: error.message });
-    else setMessage({ severity: 'success', text: cid ? 'Commissioner assigned to officiate.' : 'Commissioner unassigned.' });
+  // Scheduled assignments are independent: assigning a second fixture must
+  // never silently remove the commissioner from the first one.
+  const assignCommissioner = async (m,cid) => {
+    const { error } = await supabase.from('matches').update({ commissioner_id:cid || null }).eq('id',m.id);
+    setMessage({ severity:error?'error':'success',text:error?.message || 'Commissioner assignment saved. Other fixtures are unchanged.' });
     load();
+  };
+  const releaseControl = async m => {
+    const reason=window.prompt('Admin release: explain why this match control must be released. The match stays unfinished and its commissioner is unassigned.');
+    if(!reason) return;
+    const { error } = await supabase.rpc('admin_release_match_control',{p_match_id:m.id,p_reason:reason});
+    setMessage({severity:error?'error':'success',text:error?.message || 'Control released. Assign a new commissioner if needed.'});load();
   };
 
   const numOrNull = (v) => (v === '' ? null : Number(v));
@@ -347,6 +321,10 @@ export default function ManageMatches() {
             label="Date & time"
             type="datetime-local"
             required
+            InputLabelProps={{ shrink: true }}
+            sx={!form.scheduled_at ? {
+              '& input:not(:focus)::-webkit-datetime-edit': { color: 'transparent' },
+            } : undefined}
             value={form.scheduled_at}
             onChange={(e) => setForm({ ...form, scheduled_at: e.target.value })}
           />
@@ -410,24 +388,19 @@ export default function ManageMatches() {
                     </TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap', color: 'text.secondary' }}>{m.venue || '—'}</TableCell>
                     <TableCell>
-                      <Select
-                        size="small"
-                        value={m.referee_id || ''}
-                        onChange={(e) => assignReferee(m, e.target.value)}
-                        displayEmpty
-                        sx={{ minWidth: 150 }}
-                      >
-                        <MenuItem value="">— none —</MenuItem>
-                        {officials.map((o) => (
-                          <MenuItem key={o.id} value={o.id}>
-                            {o.name}
-                          </MenuItem>
+                      <Box sx={{ display:'grid',gap:1,minWidth:190 }}>
+                        {[['referee_id','Centre referee'],['assistant_referee_1_id','Assistant referee 1'],['assistant_referee_2_id','Assistant referee 2']].map(([field,label]) => (
+                          <TextField key={field} select size="small" label={label} value={m[field] || ''}
+                            onChange={e=>assignDuty(m,field,e.target.value)}>
+                            <MenuItem value="">— none —</MenuItem>
+                            {officials.filter(o=>o.type!=='commissioner').map(o=><MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
+                          </TextField>
                         ))}
-                      </Select>
+                      </Box>
                     </TableCell>
                     <TableCell>
                       {profile?.role === 'admin' ? (
-                        <Select
+                        <Box><Select
                           size="small"
                           value={m.commissioner_id || ''}
                           onChange={(e) => assignCommissioner(m, e.target.value)}
@@ -441,6 +414,8 @@ export default function ManageMatches() {
                             </MenuItem>
                           ))}
                         </Select>
+                        {m.commissioner_id && m.status !== 'finished' && <Button size="small" color="warning" onClick={()=>releaseControl(m)}>Release control / reassign</Button>}
+                        </Box>
                       ) : (
                         <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
                           {commissioners.find((c) => c.id === m.commissioner_id)?.full_name || '—'}

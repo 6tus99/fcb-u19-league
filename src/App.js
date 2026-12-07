@@ -33,6 +33,7 @@ import ManageTeams from './pages/admin/ManageTeams';
 import ManageMatches from './pages/admin/ManageMatches';
 import ManageNews from './pages/admin/ManageNews';
 import ManageOfficials from './pages/admin/ManageOfficials';
+import OfficialDashboard from './pages/official/OfficialDashboard';
 import TeamMatches from './pages/team/TeamMatches';
 import LeagueSettings from './pages/admin/LeagueSettings';
 import InstallPrompt from './components/InstallPrompt';
@@ -91,6 +92,7 @@ function ConfiguredApp() {
           <Route path="/" element={<RoleHome />} />
 
           {/* shared / fan area */}
+          <Route path="/official" element={<ProtectedRoute roles={['official']}><OfficialDashboard /></ProtectedRoute>} />
           <Route path="/fan" element={<FanDashboard />} />
           <Route element={<LeagueSection />}>
           <Route path="/matches" element={<Matches />} />

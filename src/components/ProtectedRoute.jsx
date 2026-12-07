@@ -17,6 +17,8 @@ export function dashboardForRole(role) {
   switch (role) {
     case 'admin':
       return '/admin';
+    case 'official':
+      return '/official';
     case 'commissioner':
       return '/commissioner/match-center';
     case 'manager':

@@ -1,13 +1,6 @@
 // Supabase Edge Function: send-role-code
-// Called by a league admin when granting a role. Generates a 6-digit code,
-// stores its SHA-256 hash, and sends the code by EMAIL via Resend.
-// (SMS via Twilio stays wired in for later — add those secrets to enable.)
-//
-// Setup (Supabase Dashboard):
-//   Functions → Create new function → name: send-role-code → paste this file → Deploy
-// Secrets (Functions → Secrets → + Add secret):
-//   RESEND_API_KEY   from resend.com (required for email)
-//   RESEND_FROM      optional, e.g.  FCB U19 League <onboarding@resend.dev>
+// Admin-only: generates a 6-digit code, stores its hash, emails it via Resend.
+// Includes CORS headers so browser calls work.
 
 Deno.serve(async (req) => {
   // Answer the browser's handshake.
@@ -34,7 +27,8 @@ Deno.serve(async (req) => {
   const { profile_id, new_role } = body;
   if (!profile_id || !new_role)
     return json({ error: "profile_id and new_role are required" }, 400);
-  if (!["admin", "commissioner", "manager", "player", "fan", "editor"].includes(new_role))
+  // ← only change: "editor" added to the allowed roles
+  if (!["admin", "commissioner", "manager", "player", "fan", "editor", "official"].includes(new_role))
     return json({ error: "Invalid role" }, 400);
 
   const { data: target } = await service
@@ -60,7 +54,6 @@ Deno.serve(async (req) => {
   let sent = false;
   let emailError = '';
 
-  // Email via Resend — when it cannot send, it says exactly why.
   const resendKey = Deno.env.get("RESEND_API_KEY");
   if (!resendKey) {
     emailError =
@@ -101,37 +94,6 @@ Deno.serve(async (req) => {
     }
   }
 
-  // SMS via Twilio (for later — add TWILIO_* secrets to enable)
-  if (!sent) {
-    const sid = Deno.env.get("TWILIO_ACCOUNT_SID");
-    if (
-      sid && Deno.env.get("TWILIO_AUTH_TOKEN") &&
-      Deno.env.get("TWILIO_FROM_NUMBER") && target.phone
-    ) {
-      try {
-        const res = await fetch(
-          `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
-          {
-            method: "POST",
-            headers: {
-              Authorization:
-                "Basic " + btoa(`${sid}:${Deno.env.get("TWILIO_AUTH_TOKEN")}`),
-              "Content-Type": "application/x-www-form-urlencoded",
-            },
-            body: new URLSearchParams({
-              To: target.phone,
-              From: Deno.env.get("TWILIO_FROM_NUMBER")!,
-              Body: `FCB U19 League: your role verification code is ${code}. It expires in 15 minutes. Do not share it.`,
-            }),
-          }
-        );
-        sent = res.ok;
-      } catch {
-        sent = false;
-      }
-    }
-  }
-
   return json({
     ok: true,
     sent,
@@ -142,14 +104,6 @@ Deno.serve(async (req) => {
   });
 });
 
-async function sha256Hex(text: string): Promise<string> {
-  const data = new TextEncoder().encode(text);
-  const hash = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(hash))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
 function cors() {
   return {
     "Access-Control-Allow-Origin": "*",
@@ -157,6 +111,14 @@ function cors() {
       "authorization, x-client-info, apikey, content-type, x-supabase-api-version",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
   };
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const data = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 function json(body: unknown, status = 200): Response {

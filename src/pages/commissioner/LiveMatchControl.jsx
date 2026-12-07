@@ -22,6 +22,8 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import StatusChip from '../../components/StatusChip';
 import EmptyState from '../../components/EmptyState';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
+import useMatchClock from '../../hooks/useMatchClock';
+import { MatchClockDisplay } from '../../components/SharedMatchClock';
 import { formatDate } from '../../utils/standings';
 import supabase from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
@@ -61,14 +63,6 @@ const EVENT_LABEL = {
   substitution: 'Substitution',
 };
 
-// Half length for the automatic match clock
-const HALF_MINUTES = 40;
-
-const fmtClock = (ms) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
 export default function LiveMatchControl() {
   const { matchId } = useParams();
   const { profile } = useAuth();
@@ -92,16 +86,19 @@ export default function LiveMatchControl() {
   const [reportAction, setReportAction] = useState(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [schemaReady, setSchemaReady] = useState(false);
-  // Live match clock — ticks once a second while the match is live.
-  const [now, setNow] = useState(Date.now());
+  const [activeControl,setActiveControl] = useState(null);
+  const [controlError,setControlError] = useState('');
+  const [claimBusy,setClaimBusy] = useState(false);
+  const loadControl = useCallback(async () => {
+    if (profile?.role === 'admin') return;
+    const {data,error}=await supabase.from('commissioner_controls').select('*').eq('commissioner_id',profile.id).maybeSingle();
+    setControlError(error ? 'Match-control database setup is missing or unavailable. Ask the admin to apply the Official reports migration.' : '');
+    setActiveControl(data || null);
+  },[profile.id,profile.role]);
+  useEffect(()=>{loadControl();},[loadControl]);
+
   const isLive = match?.status === 'live';
-
-  useEffect(() => {
-    if (!isLive) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [isLive]);
-
+  const timing = useMatchClock(match, events.filter(e => ['half_time','second_half'].includes(e.event_type)).map(e => `${e.id}:${e.revision}:${e.cancelled_at}`).join('|'));
   const loadOptions = useCallback(async () => {
     const [m, t, c] = await Promise.all([
       supabase.from('matches').select('*').in('status', ['scheduled', 'live', 'finished']),
@@ -156,7 +153,8 @@ export default function LiveMatchControl() {
 
   const refreshCurrent = useCallback(() => {
     if (matchId) loadMatch(matchId);
-  }, [matchId, loadMatch]);
+    loadControl();
+  }, [matchId, loadMatch, loadControl]);
   useAutoRefresh(refreshCurrent, 15000);
 
   // Real-time refresh including corrections after full time
@@ -172,36 +170,7 @@ export default function LiveMatchControl() {
     };
   }, [match, loadMatch]);
 
-  // Match clock: 1st half counts 0:00 -> 40:00 and AUTO-STOPS; the 2nd
-  // half restarts from 0:00 when "2nd half begins" is recorded, and once
-  // it passes 40:00 it keeps counting added time (40+0:01, 40+0:02…)
-  // automatically. Halves are FIXED at 40 minutes — not editable anywhere.
-  // Computed before the early returns so the minute field can auto-fill.
-  let clock = null;
-  let autoMinute = null;
-  if (match && match.status === 'live' && match.live_started_at) {
-    const HALF = HALF_MINUTES * 60 * 1000;
-    const liveStart = new Date(match.live_started_at).getTime();
-    const shEvent = events.find((e) => !e.cancelled_at && e.event_type === 'second_half');
-    if (!shEvent) {
-      const elapsed = now - liveStart;
-      const over = elapsed >= HALF;
-      clock = {
-        text: fmtClock(Math.min(elapsed, HALF)),
-        label: over ? `Half time — clock auto-stopped at ${HALF_MINUTES}:00` : '1st half',
-        running: !over,
-      };
-      autoMinute = Math.min(HALF_MINUTES, Math.floor(elapsed / 60000));
-    } else {
-      const elapsed = now - new Date(shEvent.created_at).getTime();
-      if (elapsed <= HALF) {
-        clock = { text: fmtClock(elapsed), label: '2nd half', running: true };
-      } else {
-        clock = { text: `40+${fmtClock(elapsed - HALF)}`, label: 'Added time — counting automatically', running: true };
-      }
-      autoMinute = HALF_MINUTES + Math.floor(elapsed / 60000);
-    }
-  }
+  const autoMinute = timing.clock?.autoMinute ?? null;
 
   // The event minute auto-fills from the running clock — no typing needed.
   useEffect(() => {
@@ -218,7 +187,7 @@ export default function LiveMatchControl() {
     // clock runs from this moment (so it survives page refreshes).
     if (recording) return;
     setRecording(true);
-    const patch = status === 'live' ? { status, live_started_at: new Date().toISOString() } : { status };
+    const patch = { status }; // The database stamps kickoff; device time is never saved.
     const { data, error } = await supabase.from('matches').update(patch).eq('id', match.id).select('id').maybeSingle();
     setRecording(false);
     setConfirmEnd(false);
@@ -227,7 +196,7 @@ export default function LiveMatchControl() {
       return;
     }
     setMessage({ severity: 'success', text: status === 'live' ? 'Match is LIVE.' : 'Full time saved. Review the events, then submit and finalise the report.' });
-    loadMatch(match.id);
+    loadMatch(match.id); loadControl(); loadOptions();
   };
 
   const runEventAction = async (args, success) => {
@@ -372,6 +341,26 @@ export default function LiveMatchControl() {
     );
   }
 
+  if (!isAdmin && match.status !== 'finished' && (controlError || activeControl?.match_id !== match.id)) {
+    const blocked=Boolean(activeControl && activeControl.match_id!==match.id);
+    return <Box><PageHeader title="Live Match Control" subtitle={`${teamName(match.home_team_id)} v ${teamName(match.away_team_id)}`} />
+      <Alert severity={controlError?'error':blocked?'warning':'info'} sx={{ mb:2 }}>
+        {controlError || (blocked ? 'You already control another match. Finish it or ask an admin to release it. You may still view fixtures and review reports.' : 'Take control to operate this match. This locks control to this match until full time or an admin release—even if you sign out or switch devices.')}
+      </Alert>
+      {message && <Alert severity={message.severity}>{message.text}</Alert>}
+      <Typography>{formatDate(match.scheduled_at,true)} · {match.venue || 'Venue TBC'}</Typography>
+      <Button disabled={Boolean(controlError) || blocked || claimBusy} variant="contained" onClick={async()=>{
+        setClaimBusy(true);
+        const {error}=await supabase.rpc('claim_match_control',{p_match_id:match.id});
+        if(error)setMessage({severity:'error',text:error.message});
+        await loadControl();setClaimBusy(false);
+      }}>Take control of this match</Button>
+      {blocked && <Button component={RouterLink} to={`/commissioner/match-center/live/${activeControl.match_id}`}>Return to active match</Button>}
+      <Button component={RouterLink} to="/commissioner/match-center/reports">Review reports</Button>
+      <Button component={RouterLink} to="/commissioner/match-center/live">All assigned matches</Button>
+    </Box>;
+  }
+
   const canCorrect = schemaReady && !match.report_finalized_at && ['live', 'finished'].includes(match.status);
   const home = teams.find((t) => t.id === match.home_team_id);
   const away = teams.find((t) => t.id === match.away_team_id);
@@ -427,30 +416,11 @@ export default function LiveMatchControl() {
           </Box>
         </Box>
 
-        {clock && (
-          <Box sx={{ textAlign: 'center', mt: 1.5 }}>
-            <Typography
-              variant="h3"
-              sx={{
-                fontWeight: 900,
-                fontVariantNumeric: 'tabular-nums',
-                letterSpacing: 1,
-                lineHeight: 1.1,
-                color: clock.running ? 'primary.main' : 'text.secondary',
-              }}
-            >
-              {clock.text}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 700 }}>
-              {clock.label}
-            </Typography>
-          </Box>
-        )}
-        {isLive && !match.live_started_at && (
-          <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', mt: 1.5 }}>
-            Clock starts with the match (run the live-clock SQL to enable it).
-          </Typography>
-        )}
+        <MatchClockDisplay {...timing} />
+        {isLive && <Typography variant="caption" display="block" sx={{ textAlign:'center',mt:1 }}>
+          Each half is 40 minutes. At 40:00 the main clock holds and added time counts automatically.
+          Recording an allowance does not reset the clock. End the first half or match explicitly.
+        </Typography>}
 
         <Box sx={{ display: 'flex', justifyContent: 'center', gap: 1.5, mt: 2, flexWrap: 'wrap' }}>
           {match.status === 'scheduled' && (

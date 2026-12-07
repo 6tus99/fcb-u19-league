@@ -51,6 +51,7 @@ import NotificationBell from './NotificationBell';
 import supabase from '../lib/supabase';
 
 const NAV = {
+  official: [ { to: '/official', label: 'My assignments' }, { to: '/social', label: 'Pa-Stand' }, { to: '/news', label: 'News' } ],
   admin: [
     { to: '/admin', label: 'Dashboard' },
     { to: '/admin/users', label: 'Users' },
@@ -100,6 +101,7 @@ const NAV = {
 const NAV_ICONS = { '/fan': HomeRounded, '/social': StadiumRounded, '/standings': LeaderboardRounded, '/news': NewspaperRounded };
 
 const ROLE_LABEL = {
+  official: 'Official',
   admin: 'League Admin',
   commissioner: 'Commissioner',
   manager: 'Team Manager',

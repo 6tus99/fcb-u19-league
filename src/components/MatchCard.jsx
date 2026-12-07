@@ -5,6 +5,7 @@ import CardContent from '@mui/material/CardContent';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import StatusChip from './StatusChip';
+import SharedMatchClock from './SharedMatchClock';
 import { formatDate } from '../utils/standings';
 
 export default function MatchCard({ match, teams }) {
@@ -67,6 +68,7 @@ export default function MatchCard({ match, teams }) {
             </Typography>
           </Box>
         </Box>
+        {isLive && <SharedMatchClock match={match} compact />}
         {match.venue && (
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1, textAlign: 'center' }}>
             {match.venue}
