@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
@@ -24,9 +24,11 @@ import StatusChip from '../../components/StatusChip';
 import { computeStandings, formatDate, readableTextOn } from '../../utils/standings';
 import { useAuth } from '../../context/AuthContext';
 import supabase from '../../lib/supabase';
+import useAutoRefresh from '../../hooks/useAutoRefresh';
+import { mergeSquad, requestPlayerName } from '../../utils/squad';
 
 const REQUESTS_SELECT =
-  '*, player:profiles!requests_player_profile_id_fkey (id, full_name, email)';
+  '*, player:profiles!requests_player_profile_id_fkey (id, full_name, email), squad_player:squad_players!requests_squad_player_id_fkey(id,full_name)';
 
 export default function ManagerDashboard() {
   const { profile } = useAuth();
@@ -37,6 +39,11 @@ export default function ManagerDashboard() {
   const [available, setAvailable] = useState([]);
   const [requests, setRequests] = useState([]);
   const [selected, setSelected] = useState('');
+  const [addMode, setAddMode] = useState('name');
+  const [playerName, setPlayerName] = useState('');
+  const [squadRecords, setSquadRecords] = useState([]);
+  const [linkSquad, setLinkSquad] = useState('');
+  const sending = useRef(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -50,39 +57,36 @@ export default function ManagerDashboard() {
       .from('requests')
       .select(REQUESTS_SELECT)
       .eq('team_id', teamId)
-      .eq('type', 'add_player')
-      .order('created_at', { ascending: false })
-      .limit(15);
+      .in('type', ['add_player', 'link_player'])
+      .order('created_at', { ascending: false });
+    if (rq.error) { setMessage({ severity: 'error', text: rq.error.message }); return; }
     setRequests(rq.data || []);
   }, [teamId]);
 
-  useEffect(() => {
-    if (!teamId) {
-      setLoaded(true);
-      return undefined;
-    }
-    Promise.all([
-      supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
-      supabase.from('teams').select('*'),
-      supabase.from('matches').select('*'),
-      supabase.from('profiles').select('id, full_name, role').eq('team_id', teamId).in('role', ['player', 'manager']),
-      supabase
-        .from('profiles')
-        .select('id, full_name, email, role')
-        .in('role', ['player', 'fan'])
-        .is('team_id', null)
-        .order('full_name'),
-    ]).then(([t, all, m, sq, av]) => {
-      setTeam(t.data);
-      setTeams(all.data || []);
-      setMatches(m.data || []);
-      setSquad(sq.data || []);
-      setAvailable((av.data || []).filter((p) => p.id !== profile.id));
-      setLoaded(true);
-    });
-    loadRequests();
-    return undefined;
+  const loadClub = useCallback(async () => {
+    if (!teamId) { setLoaded(true); return; }
+    try {
+      const results = await Promise.all([
+        supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
+        supabase.from('teams').select('*'),
+        supabase.from('matches').select('*'),
+        supabase.from('profiles').select('id, full_name, role, team_id').eq('team_id', teamId).in('role', ['player', 'manager']),
+        supabase.from('profiles').select('id, full_name, email, role, team_id').in('role', ['player', 'fan']).order('full_name'),
+        supabase.from('squad_players').select('*').eq('team_id', teamId),
+      ]);
+      const failed = results.find(r => r.error);
+      if (failed) throw failed.error;
+      const [t, all, m, sq, av, names] = results;
+      setTeam(t.data); setTeams(all.data || []); setMatches(m.data || []);
+      setSquadRecords(names.data || []);
+      setSquad(mergeSquad(sq.data || [], names.data || []));
+      setAvailable((av.data || []).filter(p => p.id !== profile.id && (!p.team_id || p.team_id === teamId)));
+    } catch (error) { setMessage({ severity: 'error', text: error.message || 'Could not refresh your squad.' }); }
+    finally { setLoaded(true); }
+    await loadRequests();
   }, [teamId, profile.id, loadRequests]);
+  useEffect(() => { loadClub(); }, [loadClub]);
+  useAutoRefresh(loadClub, 15000);
 
   if (!loaded) return <LoadingSpinner message="Loading your club…" />;
 
@@ -90,6 +94,7 @@ export default function ManagerDashboard() {
     return (
       <div>
         <PageHeader title="My Team" subtitle="Manager area" />
+        {message && <Alert severity={message.severity} sx={{ mb: 2 }}>{message.text}</Alert>}
         <GlassCard>
           <EmptyState message="You are not assigned to a team yet. Ask your league admin to assign you." />
         </GlassCard>
@@ -102,32 +107,33 @@ export default function ManagerDashboard() {
   const pendingPlayerIds = new Set(
     requests.filter((r) => r.status === 'pending').map((r) => r.player_profile_id)
   );
-  const openPlayers = available.filter((p) => !pendingPlayerIds.has(p.id));
+  const openPlayers = available.filter(p => !pendingPlayerIds.has(p.id) && (addMode === 'link' || !p.team_id));
+  const pendingLinks = new Set(requests.filter(r => r.status === 'pending').map(r => r.squad_player_id));
+  const unlinkedSquad = squadRecords.filter(p => !p.profile_id && !pendingLinks.has(p.id));
 
   const submitAdd = async () => {
-    if (!selected) return;
-    if (pendingPlayerIds.has(selected)) {
-      setMessage({ severity: 'warning', text: 'A pending request already exists for this player.' });
-      return;
+    if (sending.current) return;
+    const cleanName = playerName.trim().replace(/\s+/g, ' ');
+    if (addMode === 'name' ? cleanName.length < 2 : !selected || (addMode === 'link' && !linkSquad)) return;
+    if (addMode !== 'name' && pendingPlayerIds.has(selected)) {
+      setMessage({ severity: 'warning', text: 'A pending request already exists for this player.' }); return;
     }
-    setBusy(true);
-    setMessage(null);
-    const { error } = await supabase.from('requests').insert({
-      type: 'add_player',
-      requested_by: profile.id,
-      team_id: teamId,
-      player_profile_id: selected,
-      note: note.trim() || null,
-    });
-    setBusy(false);
-    if (error) {
-      setMessage({ severity: 'error', text: error.message });
-      return;
-    }
-    setMessage({ severity: 'success', text: 'Request sent to the league admin.' });
-    setSelected('');
-    setNote('');
-    loadRequests();
+    sending.current = true; setBusy(true); setMessage(null);
+    try {
+      const { error } = await supabase.from('requests').insert({
+        type: addMode === 'link' ? 'link_player' : 'add_player',
+        requested_by: profile.id, team_id: teamId,
+        player_profile_id: addMode === 'name' ? null : selected,
+        player_name: addMode === 'name' ? cleanName : null,
+        squad_player_id: addMode === 'link' ? linkSquad : null,
+        note: note.trim() || null,
+      });
+      if (error) throw error;
+      setMessage({ severity: 'success', text: 'Request sent to the league admin. Nothing is added or linked until approved.' });
+      setSelected(''); setPlayerName(''); setLinkSquad(''); setNote('');
+      await loadRequests();
+    } catch (error) { setMessage({ severity: 'error', text: error.message || 'Request not saved. Please retry.' }); }
+    finally { sending.current = false; setBusy(false); }
   };
 
   const teamMatches = matches
@@ -235,14 +241,14 @@ export default function ManagerDashboard() {
         <Grid size={{ xs: 12, md: 5 }}>
           <GlassCard title={`Squad (${squad.length})`}>
             {squad.length === 0 ? (
-              <EmptyState message="No squad members yet. Use “Add a player” below to send a request." />
+              <EmptyState message="No approved squad members yet. Submit a player name below for admin approval." />
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 {squad.map((p) => (
                   <Box key={p.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.25 }}>
                     <Typography sx={{ fontWeight: 600 }}>{p.full_name}</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-                      {p.role === 'manager' ? 'Manager' : 'Player'}
+                      {p.role === 'manager' ? 'Manager' : p.squad_player_id ? (p.account_linked ? 'Account linked' : 'No website account') : 'Registered player'}
                     </Typography>
                   </Box>
                 ))}
@@ -262,52 +268,35 @@ export default function ManagerDashboard() {
         <Grid size={{ xs: 12, md: 6 }}>
           <GlassCard title="Add a player">
             <Alert severity="info" sx={{ mb: 2, fontSize: 13 }}>
-              The player needs a registered account on this website first. Pick them below — the
-              league admin approves or rejects the request, and once approved they appear in your
-              squad.
+              Submit a player's name even without a website account. The admin must approve before they appear in your squad or match player list. To use account-only activities or manage a profile, the player must register. Never create an account for them.
             </Alert>
-            {message && (
-              <Alert severity={message.severity} sx={{ mb: 1.5 }} onClose={() => setMessage(null)}>
-                {message.text}
-              </Alert>
-            )}
-            {openPlayers.length === 0 ? (
-              <EmptyState message="No registered players without a team right now. Players with a pending request are hidden from this list — check “Squad requests”." />
-            ) : (
-              <>
-                <TextField
-                  select
-                  fullWidth
-                  label="Registered player (no team yet)"
-                  value={selected}
-                  onChange={(e) => setSelected(e.target.value)}
-                  sx={{ mb: 1.5 }}
-                  inputProps={{ 'aria-label': 'Player to add' }}
-                >
-                  <MenuItem value="">— select a player —</MenuItem>
-                  {openPlayers.map((p) => (
-                    <MenuItem key={p.id} value={p.id}>
-                      {p.full_name} ({p.email})
-                    </MenuItem>
-                  ))}
+            {message && <Alert severity={message.severity} sx={{ mb: 1.5 }} onClose={() => setMessage(null)}>{message.text}</Alert>}
+            <Box component="form" onSubmit={e => { e.preventDefault(); submitAdd(); }}>
+              <TextField select fullWidth label="Request type" value={addMode} disabled={busy}
+                onChange={e => { setAddMode(e.target.value); setSelected(''); setLinkSquad(''); }} sx={{ mb: 1.5 }}>
+                <MenuItem value="name">Add name — no account needed</MenuItem>
+                <MenuItem value="registered">Add a registered player</MenuItem>
+                <MenuItem value="link">Link an existing squad player to their account</MenuItem>
+              </TextField>
+              {addMode === 'name' ? <TextField fullWidth required label="Player full name" value={playerName} disabled={busy}
+                onChange={e => setPlayerName(e.target.value)} inputProps={{ maxLength: 150 }} sx={{ mb: 1.5 }} /> : <>
+                {addMode === 'link' && <TextField select fullWidth required label="Existing approved squad player" value={linkSquad} disabled={busy}
+                  onChange={e => setLinkSquad(e.target.value)} sx={{ mb: 1.5 }}>
+                  {unlinkedSquad.map(p => <MenuItem key={p.id} value={p.id}>{p.full_name} · {p.id.slice(0, 8)}</MenuItem>)}
+                </TextField>}
+                <TextField select fullWidth required label="Registered account" value={selected} disabled={busy}
+                  onChange={e => setSelected(e.target.value)} sx={{ mb: 1.5 }}>
+                  {openPlayers.map(p => <MenuItem key={p.id} value={p.id}>{p.full_name} ({p.email})</MenuItem>)}
                 </TextField>
-                <TextField
-                  fullWidth
-                  label="Note for the admin (optional)"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  sx={{ mb: 1.5 }}
-                />
-                <Button
-                  variant="contained"
-                  startIcon={<PersonAddAlt1Rounded />}
-                  onClick={submitAdd}
-                  disabled={busy || !selected}
-                >
-                  Send request to admin
-                </Button>
-              </>
-            )}
+                {!openPlayers.length && <Alert severity="info" sx={{ mb: 1.5 }}>No eligible registered accounts available. Players must register themselves first. Accounts with pending requests are hidden.</Alert>}
+                {addMode === 'link' && <Alert severity="warning" sx={{ mb: 1.5 }}>Confirm the exact person and account with the player. Names are never linked automatically. The admin must approve the link. Previous squad match events remain attached to the same squad record.</Alert>}
+              </>}
+              <TextField fullWidth label="Note for the admin (optional)" value={note} disabled={busy} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 1000 }} sx={{ mb: 1.5 }} />
+              <Button type="submit" variant="contained" startIcon={<PersonAddAlt1Rounded />}
+                disabled={busy || (addMode === 'name' ? playerName.trim().length < 2 : !selected || (addMode === 'link' && !linkSquad))}>
+                {busy ? 'Sending…' : 'Send request to admin'}
+              </Button>
+            </Box>
           </GlassCard>
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
@@ -331,7 +320,7 @@ export default function ManagerDashboard() {
                   >
                     <Box sx={{ flexGrow: 1, minWidth: 140 }}>
                       <Typography sx={{ fontWeight: 600 }}>
-                        {r.player?.full_name || 'Unknown player'}
+                        {requestPlayerName(r)}{r.type === 'link_player' ? ` → ${r.player?.full_name || 'account'} (link)` : ''}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         {formatDate(r.created_at)}

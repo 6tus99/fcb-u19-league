@@ -1,3 +1,4 @@
+import { mergeSquad } from '../../utils/squad';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
@@ -56,6 +57,15 @@ export default function PlayerDashboard() {
     setMyTransfers(res.data || []);
   }, [teamId, profile.id]);
 
+  const loadPlayerEvents = useCallback(async () => {
+    const linked = await supabase.from('squad_players').select('id').eq('profile_id', profile.id);
+    if (linked.error) throw linked.error;
+    let q = supabase.from('match_events').select('*, match:matches(id, week)');
+    const squadId = linked.data?.[0]?.id;
+    q = squadId ? q.or(`player_id.eq.${profile.id},squad_player_id.eq.${squadId}`) : q.eq('player_id', profile.id);
+    return q.order('minute');
+  }, [profile.id]);
+
   useEffect(() => {
     if (!teamId) {
       setLoaded(true);
@@ -66,28 +76,32 @@ export default function PlayerDashboard() {
       supabase.from('teams').select('*'),
       supabase.from('matches').select('*'),
       supabase.from('profiles').select('id, full_name, role').eq('team_id', teamId).in('role', ['player', 'manager']),
-      supabase.from('match_events').select('*, match:matches(id, week)').eq('player_id', profile.id).order('minute'),
-    ]).then(([t, all, m, sq, ev]) => {
+      loadPlayerEvents(),
+      supabase.from('squad_players').select('*').eq('team_id', teamId),
+    ]).then(([t, all, m, sq, ev, names]) => {
       setTeam(t.data);
       setTeams(all.data || []);
       setMatches(m.data || []);
-      setSquad(sq.data || []);
+      setSquad(mergeSquad(sq.data || [], names.data || []));
       setMyEvents((ev.data || []).filter((e) => !e.cancelled_at));
+      if (ev.error || names.error) setMessage({ severity: 'error', text: ev.error?.message || names.error?.message });
       setLoaded(true);
-    });
+    }).catch(error => { setMessage({ severity: 'error', text: error.message }); setLoaded(true); });
     loadTransfers();
     return undefined;
-  }, [teamId, profile.id, loadTransfers]);
+  }, [teamId, profile.id, loadTransfers, loadPlayerEvents]);
 
   const refreshStats = useCallback(async () => {
     if (!teamId) return;
+    try {
     const [ev, m] = await Promise.all([
-      supabase.from('match_events').select('*, match:matches(id, week)').eq('player_id', profile.id).order('minute'),
+      loadPlayerEvents(),
       supabase.from('matches').select('*'),
     ]);
     if (!ev.error) setMyEvents((ev.data || []).filter((e) => !e.cancelled_at));
     if (!m.error) setMatches(m.data || []);
-  }, [teamId, profile.id]);
+    } catch (error) { setMessage({ severity: 'warning', text: 'Could not refresh player statistics: ' + error.message }); }
+  }, [teamId, loadPlayerEvents]);
   useAutoRefresh(refreshStats, 15000);
 
   if (!loaded) return <LoadingSpinner message="Loading your club…" />;
@@ -96,6 +110,7 @@ export default function PlayerDashboard() {
     return (
       <div>
         <PageHeader title="My Team" subtitle="Player area" />
+        {message && <Alert severity={message.severity} sx={{ mb: 2 }}>{message.text}</Alert>}
         <GlassCard>
           <EmptyState message="You are not assigned to a team yet. Ask your team manager to add you, or ask the league admin to assign you." />
         </GlassCard>
@@ -155,7 +170,7 @@ export default function PlayerDashboard() {
         </Box>
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h4">{team.name}</Typography>
-          <Typography color="text.secondary">{squad.length} registered squad members</Typography>
+          <Typography color="text.secondary">{squad.length} approved squad members</Typography>
         </Box>
       </Paper>
 

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { mergeSquad, playerEventIdentity } from '../../utils/squad';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
@@ -22,8 +23,10 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import StatusChip from '../../components/StatusChip';
 import EmptyState from '../../components/EmptyState';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
+import useMatchUpdates from '../../hooks/useMatchUpdates';
 import useMatchClock from '../../hooks/useMatchClock';
 import { MatchClockDisplay } from '../../components/SharedMatchClock';
+import MatchEventBoard from '../../components/MatchEventBoard';
 import { formatDate } from '../../utils/standings';
 import supabase from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
@@ -38,15 +41,6 @@ const EVENT_TYPES = [
   { id: 'second_half', label: '▶ Second half begins' },
   { id: 'extra_time', label: '➕ Added time' },
   { id: 'note', label: '📝 Note' },
-];
-
-// The 5 action buttons each team gets on the live control panel
-const TEAM_BUTTONS = [
-  { id: 'goal', emoji: '⚽', label: 'Goal' },
-  { id: 'foul', emoji: '🚩', label: 'Foul' },
-  { id: 'substitution', emoji: '🔁', label: 'Substitution' },
-  { id: 'yellow_card', emoji: '🟨', label: 'Yellow card' },
-  { id: 'red_card', emoji: '🟥', label: 'Red card' },
 ];
 
 const PHASE_BUTTONS = [
@@ -72,6 +66,8 @@ export default function LiveMatchControl() {
   const [match, setMatch] = useState(null);
   const [events, setEvents] = useState([]);
   const [players, setPlayers] = useState([]);
+  const [rosterError, setRosterError] = useState('');
+  const operation = useRef(false);
   const [minute, setMinute] = useState('0');
   const [recording, setRecording] = useState(false);
   const [message, setMessage] = useState(null);
@@ -111,32 +107,39 @@ export default function LiveMatchControl() {
     setLoaded(true);
   }, []);
 
+  const loadGeneration = useRef(0);
   const loadMatch = useCallback(async (id) => {
     if (!id) return;
+    const generation = ++loadGeneration.current;
     setMatchErr('');
-    const [m, ev, pl] = await Promise.all([
+    const [m, ev, pl, sq] = await Promise.all([
       supabase.from('matches').select('*').eq('id', id).maybeSingle(),
       supabase.from('match_events').select('*').eq('match_id', id).order('minute', { ascending: true, nullsFirst: false }),
       supabase.from('profiles').select('id, full_name, team_id').eq('role', 'player'),
+      supabase.from('squad_players').select('*'),
     ]);
+    if (generation !== loadGeneration.current) return;
     if (m.error) {
       setMatch(null);
       setMatchErr(m.error.message);
-      return;
+      return false;
     }
     if (!m.data) {
       setMatch(null);
       setMatchErr('Match not found — it may have been deleted.');
       return;
     }
+    if (ev.error) { setMatchErr(ev.error.message); return false; }
     setMatch(m.data);
     setEvents(ev.data || []);
     setSchemaReady(Object.prototype.hasOwnProperty.call(m.data, 'report_finalized_at'));
     if (Object.prototype.hasOwnProperty.call(m.data, 'report_finalized_at')) {
       const h = await supabase.from('match_correction_history').select('*').eq('match_id', id).order('created_at', { ascending: false });
+      if (generation !== loadGeneration.current) return;
       setHistory(h.data || []);
     }
-    setPlayers(pl.data || []);
+    setRosterError(pl.error?.message || sq.error?.message || '');
+    if (!pl.error && !sq.error) setPlayers(mergeSquad(pl.data || [], sq.data || []));
   }, []);
 
   useEffect(() => {
@@ -152,23 +155,12 @@ export default function LiveMatchControl() {
   }, [matchId, loadMatch]);
 
   const refreshCurrent = useCallback(() => {
-    if (matchId) loadMatch(matchId);
-    loadControl();
-  }, [matchId, loadMatch, loadControl]);
+    const request = matchId ? loadMatch(matchId) : loadOptions();
+    return Promise.all([request, loadControl()]).then(results => results[0] !== false);
+  }, [matchId, loadMatch, loadOptions, loadControl]);
   useAutoRefresh(refreshCurrent, 15000);
 
-  // Real-time refresh including corrections after full time
-  useEffect(() => {
-    if (!match) return undefined;
-    const channel = supabase
-      .channel(`live-control-${match.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: `id=eq.${match.id}` }, () => loadMatch(match.id))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_events', filter: `match_id=eq.${match.id}` }, () => loadMatch(match.id))
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [match, loadMatch]);
+  const updatesDelayed = useMatchUpdates(refreshCurrent, matchId);
 
   const autoMinute = timing.clock?.autoMinute ?? null;
 
@@ -183,48 +175,46 @@ export default function LiveMatchControl() {
   const commName = (id) => commissioners.find((c) => c.id === id)?.full_name || 'Another commissioner';
 
   const setMatchStatus = async (status) => {
-    // When the match goes live, record the exact start time — the match
-    // clock runs from this moment (so it survives page refreshes).
-    if (recording) return;
-    setRecording(true);
-    const patch = { status }; // The database stamps kickoff; device time is never saved.
-    const { data, error } = await supabase.from('matches').update(patch).eq('id', match.id).select('id').maybeSingle();
-    setRecording(false);
-    setConfirmEnd(false);
-    if (error || !data) {
-      setMessage({ severity: 'error', text: error?.message || 'This match could not be updated. Your assignment may have changed.' });
-      return;
-    }
-    setMessage({ severity: 'success', text: status === 'live' ? 'Match is LIVE.' : 'Full time saved. Review the events, then submit and finalise the report.' });
-    loadMatch(match.id); loadControl(); loadOptions();
+    if (operation.current) return;
+    operation.current=true; setRecording(true);
+    try {
+      const { data, error } = await supabase.from('matches').update({ status }).eq('id', match.id).select('id').maybeSingle();
+      if (error || !data) throw new Error(error?.message || 'This match could not be updated. Your assignment may have changed.');
+      setConfirmEnd(false);
+      setMessage({ severity:'success',text:status === 'live' ? 'Match is LIVE.' : 'Full time saved. Review the events, then submit and finalise the report.' });
+      await Promise.all([loadMatch(match.id),loadControl(),loadOptions()]);
+    } catch(error) {setMessage({ severity:'error',text:error.message || 'Could not save the match status. Please retry.' });}
+    finally { operation.current=false; setRecording(false); }
   };
 
   const runEventAction = async (args, success) => {
-    if (recording) return false;
+    if (operation.current) return false;
     if (!schemaReady) {
-      setMessage({ severity: 'warning', text: 'Database setup required: run migration-event-corrections.sql in Supabase first.' });
-      return false;
+      setMessage({ severity:'warning',text:'Database setup required: run migration-event-corrections.sql in Supabase first.' });return false;
     }
-    setRecording(true);
-    const { error } = await supabase.rpc('save_match_event', { p_match_id: match.id, ...args });
-    setRecording(false);
-    if (error) {
-      setMessage({ severity: 'error', text: error.message });
-      return false;
-    }
-    setMessage({ severity: 'success', text: success });
-    await loadMatch(match.id);
-    return true;
+    operation.current=true;setRecording(true);
+    try {
+      const { error } = await supabase.rpc(Object.prototype.hasOwnProperty.call(args, 'p_squad_player_id') ? 'save_squad_match_event' : 'save_match_event',{p_match_id:match.id,...args});
+      if(error) throw error;
+      setMessage({severity:'success',text:success});
+      // A committed event must not be offered as a failed save if only the
+      // following refresh fails: that could lead to recording it twice.
+      try {
+        const refreshed = await loadMatch(match.id);
+        if (refreshed === false) setMessage({severity:'warning',text:'Event saved. The screen is reconnecting; do not record the same event again.'});
+      } catch { setMessage({severity:'warning',text:'Event saved. The screen could not refresh yet; do not record the same event again.'}); }
+      return true;
+    } catch(error) {setMessage({severity:'error',text:error.message || 'Could not save this event. Please retry.'});return false;}
+    finally {operation.current=false;setRecording(false);}
   };
 
-  const recordTeamEvent = async (side, eventType, playerName) => {
-    const teamId = side === 'home' ? match.home_team_id : match.away_team_id;
-    const player = players.find((p) => p.full_name === playerName && p.team_id === teamId);
-    return runEventAction({
-      p_action: 'record', p_event_type: eventType, p_team_id: teamId,
-      p_player_id: player?.id || null, p_minute: Number(minute),
-      p_description: `${EVENT_LABEL[eventType] || eventType} — ${playerName}`,
-    }, `${EVENT_LABEL[eventType] || eventType} recorded.`);
+  const recordTeamEvent = async (side, eventType, selected) => {
+    const teamId=side === 'home' ? match.home_team_id : match.away_team_id;
+    const player=selected.id ? players.find(p=>p.id === selected.id && p.team_id === teamId) : null;
+    if(selected.id && !player) {setMessage({severity:'error',text:'This player is no longer in this team. Refresh the roster before saving.'});return false;}
+    return runEventAction({p_action:'record',p_event_type:eventType,p_team_id:teamId,...playerEventIdentity(player),p_minute:Number(minute),
+      p_description:`${EVENT_LABEL[eventType] || eventType} — ${player?.full_name || selected.full_name}`
+    },`${EVENT_LABEL[eventType] || eventType} recorded.`);
   };
 
   const recordPhase = (eventType) => runEventAction({
@@ -232,11 +222,13 @@ export default function LiveMatchControl() {
   }, 'Match phase recorded.');
 
   const changeReport = async () => {
-    if (recording) return;
+    if (operation.current) return;
+    operation.current=true;
     setRecording(true);
     const { error } = await supabase.rpc('manage_match_report', {
       p_match_id: match.id, p_action: reportAction, p_reason: reason || null,
     });
+    operation.current=false;
     setRecording(false);
     if (error) return setMessage({ severity: 'error', text: error.message });
     setReportAction(null);
@@ -367,6 +359,7 @@ export default function LiveMatchControl() {
 
   return (
     <div>
+      {updatesDelayed && <Alert severity="warning" sx={{ mb:2 }}>Live updates are reconnecting. Changes may be delayed; automatic refresh will catch up when connected.</Alert>}
       <PageHeader
         title="Live Match Control"
         action={
@@ -393,104 +386,45 @@ export default function LiveMatchControl() {
         </Alert>
       )}
 
-      <Paper sx={{ p: { xs: 2, md: 3 }, borderRadius: 3, border: '1px solid', borderColor: 'cardBorder', bgcolor: 'tint', mb: 3 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
-          <Typography variant="body2" color="text.secondary">
-            Week {match.week} • {formatDate(match.scheduled_at, true)}
-            {match.venue ? ` • ${match.venue}` : ''}
-          </Typography>
-          <StatusChip status={match.status} />
+      <Paper data-live-match-dashboard sx={{ p:{ xs:1.25,sm:2 },borderRadius:3,border:1,borderColor:'cardBorder',bgcolor:'background.paper',mb:3,overflow:'hidden' }}>
+        <Box sx={{ display:'flex',justifyContent:'space-between',alignItems:'center',gap:1,pb:1.25,borderBottom:1,borderColor:'cardBorder' }}>
+          <Typography sx={{ fontWeight:900,letterSpacing:1,fontSize:{ xs:11,sm:13 } }}>LIVE MATCH DATA</Typography>
+          <StatusChip status={match.status}/>
         </Box>
-
-        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: 'center', gap: { xs: 0.5, sm: 2 } }}>
-          <Box sx={{ flex: 1, textAlign: { xs: 'center', sm: 'right' } }}>
-            <Box sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: home ? home.primary_color : 'grey', ml: 'auto', mr: { xs: 'auto', sm: 0 }, mb: 0.5 }} />
-            <Typography variant="h5" sx={{ fontSize: { xs: 20, sm: 24 } }}>{home ? home.name : 'TBD'}</Typography>
+        <Box sx={{ display:'grid',gridTemplateColumns:'minmax(0,1fr) auto minmax(0,1fr)',alignItems:'center',gap:{ xs:.75,sm:2 },py:1.5 }}>
+          <Typography sx={{ textAlign:'right',fontWeight:850,fontSize:{ xs:13,sm:19 },lineHeight:1.3,overflowWrap:'anywhere' }}>{home?.name || 'TBD'}</Typography>
+          <Box sx={{ textAlign:'center' }}>
+            <Typography data-match-score sx={{ fontWeight:900,fontSize:{ xs:32,sm:44 },lineHeight:1.15,color:isLive?'primary.main':'text.primary',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap' }}>{match.home_score} – {match.away_score}</Typography>
+            <MatchClockDisplay {...timing} compact/>
           </Box>
-          <Typography variant="h1" sx={{ fontWeight: 900, fontSize: { xs: 44, sm: 72 }, color: match.status === 'live' ? 'primary.main' : 'inherit' }}>
-            {match.home_score} : {match.away_score}
-          </Typography>
-          <Box sx={{ flex: 1, textAlign: { xs: 'center', sm: 'left' } }}>
-            <Box sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: away ? away.primary_color : 'grey', ml: { xs: 'auto', sm: 0 }, mr: { xs: 'auto', sm: 'auto' }, mb: 0.5 }} />
-            <Typography variant="h5" sx={{ fontSize: { xs: 20, sm: 24 } }}>{away ? away.name : 'TBD'}</Typography>
+          <Typography sx={{ fontWeight:850,fontSize:{ xs:13,sm:19 },lineHeight:1.3,overflowWrap:'anywhere' }}>{away?.name || 'TBD'}</Typography>
+        </Box>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ textAlign:'center',mb:1 }}>Week {match.week} · {formatDate(match.scheduled_at,true)} · {match.venue || 'Venue TBC'}</Typography>
+        <Box sx={{ display:'flex',justifyContent:'center',gap:1,flexWrap:'wrap' }}>
+          {match.status === 'scheduled' && <Button variant="contained" startIcon={<PlayArrowRounded/>} disabled={recording || !schemaReady} onClick={()=>setMatchStatus('live')}>Start match</Button>}
+          {isLive && <Button variant="contained" color="error" startIcon={<StopRounded/>} disabled={recording || !schemaReady} onClick={()=>setConfirmEnd(true)}>End match</Button>}
+        </Box>
+        <MatchEventBoard home={home} away={away} players={players} disabled={recording || !canCorrect}
+          onHomeRecord={(type,player)=>recordTeamEvent('home',type,player)} onAwayRecord={(type,player)=>recordTeamEvent('away',type,player)}
+          status={match.status} error={message?.severity === 'error' ? message.text : null} rosterError={rosterError}/>
+        {(isLive || canCorrect) && !match.report_finalized_at && <>
+          <Divider sx={{ my:2 }}/>
+          <Box sx={{ display:'flex',alignItems:'center',justifyContent:'space-between',gap:1.5,flexWrap:'wrap' }}>
+            <TextField label={isLive ? 'Minute (auto)' : 'Event minute'} type="number" size="small" value={minute}
+              onChange={e=>!isLive && setMinute(e.target.value)} inputProps={{ min:0,max:300,readOnly:isLive }} sx={{ width:130 }}/>
+            <Box sx={{ display:'flex',gap:1,flexWrap:'wrap',flex:1,justifyContent:{ xs:'flex-start',sm:'flex-end' } }}>
+              {isLive && PHASE_BUTTONS.map(b=><Button key={b.id} variant="outlined" color={b.color} disabled={recording || !schemaReady}
+                startIcon={<b.Icon fontSize="small"/>} onClick={()=>recordPhase(b.id)} sx={{ fontWeight:750,minHeight:42 }}>{b.label}</Button>)}
+            </Box>
           </Box>
-        </Box>
-
-        <MatchClockDisplay {...timing} />
-        {isLive && <Typography variant="caption" display="block" sx={{ textAlign:'center',mt:1 }}>
-          Each half is 40 minutes. At 40:00 the main clock holds and added time counts automatically.
-          Recording an allowance does not reset the clock. End the first half or match explicitly.
-        </Typography>}
-
-        <Box sx={{ display: 'flex', justifyContent: 'center', gap: 1.5, mt: 2, flexWrap: 'wrap' }}>
-          {match.status === 'scheduled' && (
-            <Button variant="contained" size="large" startIcon={<PlayArrowRounded />} disabled={recording || !schemaReady} onClick={() => setMatchStatus('live')}>
-              Start match
-            </Button>
-          )}
-          {isLive && (
-            <Button variant="contained" color="error" size="large" startIcon={<StopRounded />} disabled={recording || !schemaReady} onClick={() => setConfirmEnd(true)} sx={{ fontWeight: 800 }}>
-              End match
-            </Button>
-          )}
-        </Box>
-
-        {/* Event recording — inside the same container */}
-        {(match.status === 'live' || canCorrect) && !match.report_finalized_at && (
-          <>
-            <Divider sx={{ my: 2 }} />
-            <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1.5 }}>
-              <TextField
-                label={isLive ? 'Minute (auto)' : 'Event minute'}
-                type="number"
-                size="medium"
-                variant="filled"
-                value={minute}
-                onChange={(e) => !isLive && setMinute(e.target.value)}
-                inputProps={{ min: 0, max: 300, readOnly: isLive, style: { textAlign: 'center' } }}
-                sx={{
-                  width: 130,
-                  '& .MuiFilledInput-root': { borderRadius: 2, fontWeight: 700, fontSize: 16 },
-                  '& .MuiInputLabel-root': { fontWeight: 600 },
-                }}
-              />
-            </Box>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 1 }}>
-              {isLive && PHASE_BUTTONS.map((b) => (
-                <Button
-                  key={b.id}
-                  variant="contained"
-                  color={b.color}
-                  size="medium"
-                  disabled={recording || !schemaReady}
-                  startIcon={<b.Icon fontSize="small" />}
-                  onClick={() => recordPhase(b.id)}
-                  sx={{ fontWeight: 700 }}
-                >
-                  {b.label}
-                </Button>
-              ))}
-            </Box>
-
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>
-              <TeamEventPanel
-                team={home}
-                players={players}
-                recording={recording || !schemaReady}
-                onRecord={(eventType, playerName) => recordTeamEvent('home', eventType, playerName)}
-              />
-              <TeamEventPanel
-                team={away}
-                players={players}
-                recording={recording || !schemaReady}
-                onRecord={(eventType, playerName) => recordTeamEvent('away', eventType, playerName)}
-              />
-            </Box>
-          </>
-        )}
+        </>}
+        <Typography variant="caption" display="block" color="text.secondary" sx={{ mt:1.5,textAlign:'center' }}>
+          40 minutes per half · Added time counts automatically · Half-time and full-time remain manual controls.
+        </Typography>
       </Paper>
 
-      <GlassCard title={`Events (${events.length})`}>
+      <Box data-match-timeline>
+      <GlassCard title={`Match events (${events.length})`}>
         {events.length === 0 ? (
           <EmptyState message="No events recorded yet." />
         ) : (
@@ -517,6 +451,7 @@ export default function LiveMatchControl() {
           </Box>
         )}
       </GlassCard>
+      </Box>
 
       <Dialog open={Boolean(editEvent)} onClose={() => !recording && setEditEvent(null)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontWeight: 900 }}>Edit event</DialogTitle>
@@ -546,7 +481,7 @@ export default function LiveMatchControl() {
                 label="Team"
                 select
                 value={editEvent.team_id || ''}
-                onChange={(e) => setEditEvent({ ...editEvent, team_id: e.target.value || null, player_id: null, description: '' })}
+                onChange={(e) => setEditEvent({ ...editEvent, team_id: e.target.value || null, player_id: null, squad_player_id: null, description: '' })}
               >
                 <MenuItem value="">No team</MenuItem>
                 {teams.filter((t) => [match.home_team_id, match.away_team_id].includes(t.id)).map((t) => (
@@ -555,20 +490,20 @@ export default function LiveMatchControl() {
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField label="Player (registered)" select value={editEvent.player_id || ''}
+              <TextField label="Approved squad player" select value={editEvent.squad_player_id || editEvent.player_id || ''}
                 onChange={(e) => {
                   const player = players.find((p) => p.id === e.target.value);
-                  setEditEvent({ ...editEvent, player_id: player?.id || null,
+                  setEditEvent({ ...editEvent, player_id: player?.squad_player_id ? null : player?.id || null, squad_player_id: player?.squad_player_id || null,
                     description: player ? `${EVENT_LABEL[editEvent.event_type] || editEvent.event_type} — ${player.full_name}` : '' });
                 }}>
-                <MenuItem value="">No registered player / enter name below</MenuItem>
+                <MenuItem value="">No linked player / enter name below</MenuItem>
                 {players.filter((p) => p.team_id === editEvent.team_id).map((p) => <MenuItem key={p.id} value={p.id}>{p.full_name}</MenuItem>)}
               </TextField>
               <TextField
                 label="Event description / unregistered player"
                 value={editEvent.description || ''}
                 onChange={(e) => setEditEvent({ ...editEvent, description: e.target.value })}
-                helperText="For a registered player, use the player selector so their statistics update too."
+                helperText="Choose the approved squad player to keep their exact identity and statistics linked."
               />
               <TextField label="Reason for correction" required value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} />
             </Box>
@@ -583,7 +518,7 @@ export default function LiveMatchControl() {
               const ok = await runEventAction({
                 p_action: 'edit', p_event_id: editEvent.id, p_revision: editEvent.revision,
                 p_event_type: editEvent.event_type, p_team_id: editEvent.team_id,
-                p_player_id: editEvent.player_id || null, p_minute: editEvent.minute,
+                p_player_id: editEvent.player_id || null, p_squad_player_id: editEvent.squad_player_id || null, p_minute: editEvent.minute,
                 p_description: editEvent.description || null, p_reason: reason.trim(),
               }, 'Event corrected. Score and player statistics updated.');
               if (ok) setEditEvent(null);
@@ -639,110 +574,5 @@ export default function LiveMatchControl() {
       </Box>}
 
     </div>
-  );
-}
-
-// One team's control panel: five action buttons. Tapping a button pops
-// out that team's registered players to pick from (or a free-text name
-// field if the team has no registered players yet).
-function TeamEventPanel({ team, players, recording, onRecord }) {
-  const [openBtn, setOpenBtn] = useState(null);
-  const [manualName, setManualName] = useState('');
-  const squad = players.filter((p) => p.team_id === team?.id);
-
-  const pick = async (eventType, playerName) => {
-    if (!playerName?.trim()) return;
-    const ok = await onRecord(eventType, playerName.trim());
-    if (ok) {
-      setOpenBtn(null);
-      setManualName('');
-    }
-  };
-
-  const active = TEAM_BUTTONS.find((b) => b.id === openBtn);
-
-  return (
-    <Box
-      sx={{
-        border: '1px solid',
-        borderColor: 'cardBorder',
-        borderRadius: 2,
-        p: 1,
-        bgcolor: 'background.paper',
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-        <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: team?.primary_color || 'grey', flexShrink: 0 }} />
-        <Typography variant="subtitle2" sx={{ fontWeight: 800 }} noWrap>
-          {team?.name || 'TBD'}
-        </Typography>
-      </Box>
-
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 0.75 }}>
-        {TEAM_BUTTONS.map((b) => (
-          <Button
-            key={b.id}
-            variant={openBtn === b.id ? 'contained' : 'outlined'}
-            size="small"
-            disabled={recording}
-            onClick={() => {
-              setOpenBtn(openBtn === b.id ? null : b.id);
-              setManualName('');
-            }}
-            sx={{ fontWeight: 700, height: 40, fontSize: 12.5 }}
-          >
-            {b.emoji} {b.label}
-          </Button>
-        ))}
-      </Box>
-
-      {openBtn && active && (
-        <Box sx={{ mt: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 1 }}>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-            {active.emoji} {active.label} — select the player
-          </Typography>
-          {squad.length > 0 ? (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-              {squad.map((p) => (
-                <Button
-                  key={p.id}
-                  fullWidth
-                  size="small"
-                  disabled={recording}
-                  onClick={() => pick(openBtn, p.full_name)}
-                  sx={{ justifyContent: 'flex-start', textTransform: 'none' }}
-                >
-                  {p.full_name}
-                </Button>
-              ))}
-            </Box>
-          ) : (
-            <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                No registered players for this team — type the name
-              </Typography>
-              <Box sx={{ display: 'flex', gap: 1 }}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder="Player name"
-                  value={manualName}
-                  onChange={(e) => setManualName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      pick(openBtn, manualName);
-                    }
-                  }}
-                />
-                <Button size="small" variant="contained" disabled={recording || !manualName.trim()} onClick={() => pick(openBtn, manualName)}>
-                  Record
-                </Button>
-              </Box>
-            </Box>
-          )}
-        </Box>
-      )}
-    </Box>
   );
 }

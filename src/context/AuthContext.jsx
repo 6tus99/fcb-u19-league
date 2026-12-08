@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import supabase from '../lib/supabase';
 
 const AuthContext = createContext(null);
+let profileChannelSequence = 0;
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -42,6 +43,21 @@ export function AuthProvider({ children }) {
 
     return () => sub.subscription.unsubscribe();
   }, [fetchProfile]);
+
+  // Role/team changes must be reflected in an already-open session. The server
+  // checks permissions immediately; this refresh removes stale dashboard UI too.
+  useEffect(() => {
+    const id = user?.id;
+    if (!id) return undefined;
+    const refresh = () => { if (document.visibilityState !== 'hidden') fetchProfile(id); };
+    const channel = supabase.channel(`own-profile-${id}-${++profileChannelSequence}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${id}` }, refresh)
+      .subscribe(status => { if (status === 'SUBSCRIBED') refresh(); });
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = setInterval(refresh, 15000);
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); supabase.removeChannel(channel); };
+  }, [user?.id, fetchProfile]);
 
   const login = async (email, password) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });

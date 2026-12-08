@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import Link from '@mui/material/Link';
@@ -13,12 +14,17 @@ import EmptyState from '../../components/EmptyState';
 import { formatDate } from '../../utils/standings';
 import supabase from '../../lib/supabase';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
+import useMatchUpdates from '../../hooks/useMatchUpdates';
 
 const EVENT_ICONS = {
   goal: '⚽',
   yellow_card: '🟨',
   red_card: '🟥',
   substitution: '🔁',
+  foul: '🚩',
+  half_time: '⏸',
+  second_half: '▶',
+  extra_time: '➕',
   note: '📝',
 };
 
@@ -29,8 +35,10 @@ export default function MatchDetail() {
   const [events, setEvents] = useState([]);
   const [loaded, setLoaded] = useState(false);
 
+  const loadGeneration = useRef(0);
   const loadMatch = useCallback(async () => {
-    const [{ data }, t, e] = await Promise.all([
+    const generation = ++loadGeneration.current;
+    const [{ data, error: matchError }, t, e] = await Promise.all([
       supabase.from('matches').select('*').eq('id', id).maybeSingle(),
       supabase.from('teams').select('*'),
       supabase
@@ -39,10 +47,13 @@ export default function MatchDetail() {
         .eq('match_id', id)
         .order('minute', { ascending: true, nullsFirst: false }),
     ]);
+    if (generation !== loadGeneration.current) return;
+    if (matchError || t.error || e.error) { setLoaded(true); return false; }
     setMatch(data);
     setTeams(t.data || []);
     setEvents(e.data || []);
     setLoaded(true);
+    return true;
   }, [id]);
 
   useEffect(() => {
@@ -50,20 +61,10 @@ export default function MatchDetail() {
   }, [loadMatch]);
   useAutoRefresh(loadMatch, 15000);
 
-  // Live updates while the match is in progress
-  useEffect(() => {
-    if (!match) return undefined;
-    const channel = supabase
-      .channel(`match-detail-${match.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: `id=eq.${match.id}` }, () => loadMatch())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_events', filter: `match_id=eq.${match.id}` }, () => loadMatch())
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [match, loadMatch]);
+  const updatesDelayed = useMatchUpdates(loadMatch, id);
 
   if (!loaded) return <LoadingSpinner message="Loading match…" />;
+  if (!match && updatesDelayed) return <Alert severity="warning">Could not refresh this match. Reconnecting automatically…</Alert>;
   if (!match) return <EmptyState message="Match not found." />;
 
   const home = teams.find((t) => t.id === match.home_team_id);
@@ -71,6 +72,8 @@ export default function MatchDetail() {
 
   return (
     <Box>
+      {updatesDelayed && <Alert severity="warning" sx={{ mb:2 }}>Live updates are reconnecting. Changes may be delayed; automatic refresh will catch up when connected.</Alert>}
+
       <Link component={RouterLink} to="/matches" variant="body2" sx={{ fontWeight: 600 }}>
         ← All matches
       </Link>

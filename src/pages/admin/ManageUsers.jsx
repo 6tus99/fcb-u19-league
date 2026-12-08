@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import Button from '@mui/material/Button';
@@ -59,6 +59,7 @@ export default function ManageUsers() {
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState(null);
   const [grant, setGrant] = useState(null); // { user, role } awaiting confirm
+  const grantLock = useRef(false);
   const [grantBusy, setGrantBusy] = useState(false);
   const [grantResult, setGrantResult] = useState(null); // { name, email, sent, code, role }
   const [tab, setTab] = useState('all'); // 'all' or one of ROLES
@@ -111,8 +112,19 @@ export default function ManageUsers() {
   };
 
   const confirmGrant = async () => {
+    if (!grant || grantLock.current) return;
+    grantLock.current = true;
     const { user, role } = grant;
     setGrantBusy(true);
+    try {
+    if (role === 'fan') {
+      const { error } = await supabase.rpc('demote_user_to_fan', { p_profile_id: user.id });
+      if (error) throw error;
+      setGrant(null);
+      setMessage({ severity: 'success', text: `${user.full_name || 'Member'} is now a Fan. No activation code is required; previous dashboard access and pending role codes were removed.` });
+      await load();
+      return;
+    }
     // The pending change is stored in the database; the member activates
     // it by entering the 6-digit code in their app within 15 minutes.
     const code = String(Math.floor(100000 + Math.random() * 900000));
@@ -144,6 +156,9 @@ export default function ManageUsers() {
       role,
     });
     load();
+    } catch (error) {
+      setMessage({ severity: 'error', text: error.message || 'Role change failed. Please retry.' });
+    } finally { grantLock.current = false; setGrantBusy(false); }
   };
 
   const saveEmail = async (userId, email) => {
@@ -343,10 +358,10 @@ export default function ManageUsers() {
                         >
                           {initialsOf(u.full_name)}
                         </Avatar>
-                        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', columnGap: .75, rowGap: .4, flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
                           <Typography
                             noWrap
-                            sx={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                            sx={{ fontWeight: 700, width: { xs: '100%', sm: 'auto' }, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
                           >
                             {u.full_name}
                             {u.id === me?.id ? ' (you)' : ''}
@@ -459,7 +474,7 @@ export default function ManageUsers() {
                               value={u.team_id || ''}
                               onChange={(e) => changeTeam(u.id, e.target.value)}
                               sx={{ width: '100%' }}
-                              inputProps={{ 'aria-label': `Team for ${u.full_name}` }}
+                              SelectProps={{ SelectDisplayProps: { 'aria-label': `Team for ${u.full_name}` } }}
                             >
                               <MenuItem value="">— no team —</MenuItem>
                               {teams.map((t) => (
@@ -483,7 +498,7 @@ export default function ManageUsers() {
                               value={u.role}
                               onChange={(e) => changeRole(u, e.target.value)}
                               sx={{ width: '100%' }}
-                              inputProps={{ 'aria-label': `Role for ${u.full_name}` }}
+                              SelectProps={{ SelectDisplayProps: { 'aria-label': `Role for ${u.full_name}` } }}
                             >
                               {ROLES.map((r) => (
                                 <MenuItem key={r} value={r}>
@@ -509,18 +524,18 @@ export default function ManageUsers() {
       </GlassCard>
 
       <Dialog open={!!grant} onClose={() => !grantBusy && setGrant(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Grant a new role</DialogTitle>
+        <DialogTitle>{grant?.role === 'fan' ? 'Demote to Fan' : 'Grant a new role'}</DialogTitle>
         <DialogContent>
           {grant && (
             <>
               <Typography>
                 Grant <b>{grant.user.full_name}</b> the <b>{grant.role}</b> role?
               </Typography>
-              <Alert severity="info" sx={{ mt: 2 }}>
-                A 6-digit security code will be sent by email to{' '}
+              {grant.role === 'fan' ? <Alert severity="warning" sx={{ mt: 2 }}>This takes effect immediately after confirmation. No activation code is created. Previous dashboard access and pending role codes are removed. Their account, team membership and history are kept.</Alert> : <Alert severity="info" sx={{ mt: 2 }}>
+                A 6-digit activation code will be created for you to share with{' '}
                 <b>{grant.user.email}</b>. The role only activates after they enter the
                 code in the app (it expires in 15 minutes).
-              </Alert>
+              </Alert>}
             </>
           )}
         </DialogContent>
@@ -529,7 +544,7 @@ export default function ManageUsers() {
             Cancel
           </Button>
           <Button onClick={confirmGrant} variant="contained" disabled={grantBusy}>
-            {grantBusy ? 'Sending…' : 'Send code'}
+            {grantBusy ? 'Applying…' : grant?.role === 'fan' ? 'Confirm demotion' : 'Create activation code'}
           </Button>
         </DialogActions>
       </Dialog>

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import Chip from '@mui/material/Chip';
 import PageHeader from '../../components/PageHeader';
 import GlassCard from '../../components/GlassCard';
@@ -8,6 +9,7 @@ import MatchCard from '../../components/MatchCard';
 import EmptyState from '../../components/EmptyState';
 import supabase from '../../lib/supabase';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
+import useMatchUpdates from '../../hooks/useMatchUpdates';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -22,18 +24,24 @@ export default function Matches() {
   const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState('all');
 
+  const loadGeneration = useRef(0);
   const load = useCallback(() => {
-    Promise.all([supabase.from('teams').select('*'), supabase.from('matches').select('*')]).then(([t, m]) => {
+    const generation = ++loadGeneration.current;
+    return Promise.all([supabase.from('teams').select('*'), supabase.from('matches').select('*')]).then(([t, m]) => {
+      if (generation !== loadGeneration.current) return;
+      if (t.error || m.error) { setLoaded(true); return false; }
       setTeams(t.data || []);
       setMatches(m.data || []);
       setLoaded(true);
-    });
+      return true;
+    }).catch(() => { setLoaded(true); return false; });
   }, []);
 
   useEffect(() => {
     load();
   }, [load]);
   useAutoRefresh(load, 15000);
+  const updatesDelayed = useMatchUpdates(load);
 
   if (!loaded) return <LoadingSpinner message="Loading matches…" />;
 
@@ -46,6 +54,8 @@ export default function Matches() {
 
   return (
     <Box>
+      {updatesDelayed && <Alert severity="warning" sx={{ mb:2 }}>Live updates are reconnecting. Changes may be delayed; automatic refresh will catch up when connected.</Alert>}
+
       <PageHeader
         title="Matches"
         subtitle="Full season schedule, live scores and results"

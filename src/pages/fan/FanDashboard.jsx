@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Grid from '@mui/material/Grid';
 import Typography from '@mui/material/Typography';
@@ -12,6 +13,7 @@ import EmptyState from '../../components/EmptyState';
 import { computeStandings, formatDate } from '../../utils/standings';
 import supabase from '../../lib/supabase';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
+import useMatchUpdates from '../../hooks/useMatchUpdates';
 import { parseAdverts } from '../../utils/adverts';
 
 export default function FanDashboard() {
@@ -24,22 +26,26 @@ export default function FanDashboard() {
   const [advertSettingsError, setAdvertSettingsError] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
+  const loadGeneration = useRef(0);
   const load = useCallback(() => {
+    const generation = ++loadGeneration.current;
     const safeQuery = (query) => Promise.resolve(query).catch((error) => ({ data: null, error }));
-    Promise.all([
+    return Promise.all([
       safeQuery(supabase.from('teams').select('*').order('name')),
       safeQuery(supabase.from('matches').select('*')),
       safeQuery(supabase.from('news').select('*').order('created_at', { ascending: false }).limit(3)),
       safeQuery(supabase.from('league_settings').select('key, value')),
     ]).then(([t, m, n, s]) => {
-      setTeams(t.data || []);
-      setMatches(m.data || []);
+      if (generation !== loadGeneration.current) return;
+      if (!t.error) setTeams(t.data || []);
+      if (!m.error) setMatches(m.data || []);
       setNews(n.data || []);
       setAdverts(
         parseAdverts(s.data || []).filter((advert) => advert.enabled)
       );
       setAdvertSettingsError(Boolean(s.error));
       setLoaded(true);
+      return !(t.error || m.error);
     });
   }, []);
 
@@ -48,6 +54,7 @@ export default function FanDashboard() {
   }, [load]);
 
   useAutoRefresh(load, 15000);
+  const updatesDelayed = useMatchUpdates(load);
 
   const visibleAdverts = adverts.filter(
     (advert) => !failedAdvertIds.includes(advert.id)
@@ -79,6 +86,8 @@ export default function FanDashboard() {
   if (!loaded) {
     return <LoadingSpinner message="Loading the league…" />;
   }
+
+  const liveMatches = matches.filter((m) => m.status === 'live');
 
   const scheduledMatches = matches
     .filter((m) => m.status === 'scheduled')
@@ -119,6 +128,8 @@ export default function FanDashboard() {
 
   return (
     <Box>
+      {updatesDelayed && <Alert severity="warning" sx={{ mb:2 }}>Live updates are reconnecting. Changes may be delayed; automatic refresh will catch up when connected.</Alert>}
+
       {/* Ad slot — sponsor banner placed by the league admin (League Settings). */}
       <Box sx={{ mb: 3 }}>
         {currentAdvert ? (
@@ -241,6 +252,13 @@ export default function FanDashboard() {
           </Box>
         )}
       </Box>
+
+      {liveMatches.length > 0 && <GlassCard title="Live now" accent="green" sx={{ mb:3 }}>
+        <Box sx={{ display:'grid',gap:1.5,gridTemplateColumns:{ xs:'1fr',md:'1fr 1fr' } }}>
+          {liveMatches.map(m => <MatchCard key={m.id} match={m} teams={teams} />)}
+        </Box>
+        <Typography variant="caption" display="block" sx={{ mt:1 }}>Open a match to follow every recorded match event.</Typography>
+      </GlassCard>}
 
       <GlassCard
         title={

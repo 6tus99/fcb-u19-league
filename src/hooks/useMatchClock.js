@@ -13,9 +13,10 @@ export default function useMatchClock(match, phaseRevision = '') {
   useEffect(() => {
     setSample(null); setError(false);
     if (!id || status !== 'live') return undefined;
-    let alive = true, busy = false;
+    let alive = true, busy = false, queued = false;
     const refresh = async () => {
-      if (!alive || busy) return;
+      if (!alive) return;
+      if (busy) { queued = true; return; }
       busy = true;
       const sent = performance.now();
       try {
@@ -28,7 +29,10 @@ export default function useMatchClock(match, phaseRevision = '') {
         setSample({ id, data, at: received, time: time + (received - sent) / 2 });
         setError(false);
       } catch { if (alive) setError(true); }
-      finally { busy = false; }
+      finally {
+        busy = false;
+        if (queued && alive) { queued = false; refresh(); }
+      }
     };
     const visible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
@@ -40,7 +44,11 @@ export default function useMatchClock(match, phaseRevision = '') {
     const channel = supabase.channel(`shared-clock-${id}-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: `id=eq.${id}` }, refresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'match_events', filter: `match_id=eq.${id}` }, refresh)
-      .subscribe();
+      .subscribe(status => {
+        if (!alive) return;
+        if (status === 'SUBSCRIBED') refresh();
+        else if (['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status)) setError(true);
+      });
     return () => {
       alive = false; clearInterval(ticker); clearInterval(poll);
       window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh);
