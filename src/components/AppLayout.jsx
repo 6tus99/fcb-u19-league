@@ -1,3 +1,4 @@
+import PlayerPositionEditor from './PlayerPositionEditor';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import AppBar from '@mui/material/AppBar';
@@ -764,6 +765,7 @@ export default function AppLayout() {
               {profileMsg.text}
             </Alert>
           )}
+          <PlayerPositionEditor ownProfileId={profile.id} onSaved={refreshProfile} />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setProfileOpen(false)} disabled={profileBusy}>

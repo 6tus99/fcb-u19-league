@@ -1,3 +1,9 @@
+import BulkSquadEntry from '../../components/BulkSquadEntry';
+import PlayerPositionEditor from '../../components/PlayerPositionEditor';
+import { MAIN_POSITIONS } from '../../utils/playerPositions';
+import Dialog from '@mui/material/Dialog';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
@@ -41,6 +47,9 @@ export default function ManagerDashboard() {
   const [selected, setSelected] = useState('');
   const [addMode, setAddMode] = useState('name');
   const [playerName, setPlayerName] = useState('');
+  const [mainPosition, setMainPosition] = useState('');
+  const [positionDetail, setPositionDetail] = useState('');
+  const [editPosition, setEditPosition] = useState(null);
   const [squadRecords, setSquadRecords] = useState([]);
   const [linkSquad, setLinkSquad] = useState('');
   const sending = useRef(false);
@@ -70,7 +79,7 @@ export default function ManagerDashboard() {
         supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
         supabase.from('teams').select('*'),
         supabase.from('matches').select('*'),
-        supabase.from('profiles').select('id, full_name, role, team_id').eq('team_id', teamId).in('role', ['player', 'manager']),
+        supabase.from('profiles').select('id, full_name, role, team_id, main_position, detailed_position, position_updated_at').eq('team_id', teamId).in('role', ['player', 'manager']),
         supabase.from('profiles').select('id, full_name, email, role, team_id').in('role', ['player', 'fan']).order('full_name'),
         supabase.from('squad_players').select('*').eq('team_id', teamId),
       ]);
@@ -118,6 +127,7 @@ export default function ManagerDashboard() {
     if (addMode !== 'name' && pendingPlayerIds.has(selected)) {
       setMessage({ severity: 'warning', text: 'A pending request already exists for this player.' }); return;
     }
+    if (addMode === 'name' && !mainPosition) { setMessage({ severity: 'warning', text: 'Choose a main position for this player.' }); return; }
     sending.current = true; setBusy(true); setMessage(null);
     try {
       const { error } = await supabase.from('requests').insert({
@@ -126,11 +136,13 @@ export default function ManagerDashboard() {
         player_profile_id: addMode === 'name' ? null : selected,
         player_name: addMode === 'name' ? cleanName : null,
         squad_player_id: addMode === 'link' ? linkSquad : null,
+        main_position: addMode === 'link' ? null : mainPosition || null,
+        detailed_position: addMode === 'link' ? null : positionDetail.trim() || null,
         note: note.trim() || null,
       });
       if (error) throw error;
       setMessage({ severity: 'success', text: 'Request sent to the league admin. Nothing is added or linked until approved.' });
-      setSelected(''); setPlayerName(''); setLinkSquad(''); setNote('');
+      setSelected(''); setPlayerName(''); setLinkSquad(''); setNote(''); setMainPosition(''); setPositionDetail('');
       await loadRequests();
     } catch (error) { setMessage({ severity: 'error', text: error.message || 'Request not saved. Please retry.' }); }
     finally { sending.current = false; setBusy(false); }
@@ -245,8 +257,9 @@ export default function ManagerDashboard() {
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 {squad.map((p) => (
-                  <Box key={p.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.25 }}>
-                    <Typography sx={{ fontWeight: 600 }}>{p.full_name}</Typography>
+                  <Box key={p.id} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, py: 0.75, borderBottom: 1, borderColor: 'divider' }}>
+                    <Box sx={{ flex: '1 1 140px', minWidth: 0 }}><Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{p.full_name}</Typography><Typography variant="caption" color="text.secondary">{p.main_position || 'Position not set'}{p.detailed_position ? ` · ${p.detailed_position}` : ''}</Typography></Box>
+                    {p.role !== 'manager' && <Button size="small" aria-label={`Edit position for ${p.full_name}`} onClick={() => setEditPosition(p)}>Edit position</Button>}
                     <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
                       {p.role === 'manager' ? 'Manager' : p.squad_player_id ? (p.account_linked ? 'Account linked' : 'No website account') : 'Registered player'}
                     </Typography>
@@ -264,6 +277,11 @@ export default function ManagerDashboard() {
         </Grid>
       </Grid>
 
+      <GlassCard title="Add many players" sx={{ mt: 3 }}><BulkSquadEntry onSubmitted={loadRequests} /></GlassCard>
+      <Dialog open={Boolean(editPosition)} onClose={() => setEditPosition(null)} maxWidth="xs" fullWidth>
+        <DialogContent>{editPosition && <PlayerPositionEditor player={editPosition} onSaved={loadClub} />}</DialogContent>
+        <DialogActions><Button onClick={() => setEditPosition(null)}>Close</Button></DialogActions>
+      </Dialog>
       <Grid container spacing={3} sx={{ mt: 0 }}>
         <Grid size={{ xs: 12, md: 6 }}>
           <GlassCard title="Add a player">
@@ -290,6 +308,12 @@ export default function ManagerDashboard() {
                 </TextField>
                 {!openPlayers.length && <Alert severity="info" sx={{ mb: 1.5 }}>No eligible registered accounts available. Players must register themselves first. Accounts with pending requests are hidden.</Alert>}
                 {addMode === 'link' && <Alert severity="warning" sx={{ mb: 1.5 }}>Confirm the exact person and account with the player. Names are never linked automatically. The admin must approve the link. Previous squad match events remain attached to the same squad record.</Alert>}
+              </>}
+              {addMode !== 'link' && <>
+                <TextField select fullWidth label="Player main position" required={addMode === 'name'} value={mainPosition} disabled={busy} onChange={e => setMainPosition(e.target.value)} sx={{ mb: 1.5 }}>
+                  <MenuItem value="">Not set</MenuItem>{MAIN_POSITIONS.map(pos => <MenuItem key={pos} value={pos}>{pos}</MenuItem>)}
+                </TextField>
+                <TextField fullWidth label="Player detailed position (optional)" value={positionDetail} disabled={busy} onChange={e => setPositionDetail(e.target.value)} inputProps={{ maxLength: 100 }} sx={{ mb: 1.5 }} />
               </>}
               <TextField fullWidth label="Note for the admin (optional)" value={note} disabled={busy} onChange={e => setNote(e.target.value)} inputProps={{ maxLength: 1000 }} sx={{ mb: 1.5 }} />
               <Button type="submit" variant="contained" startIcon={<PersonAddAlt1Rounded />}
@@ -323,7 +347,7 @@ export default function ManagerDashboard() {
                         {requestPlayerName(r)}{r.type === 'link_player' ? ` → ${r.player?.full_name || 'account'} (link)` : ''}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {formatDate(r.created_at)}
+                        {r.main_position ? `${r.main_position}${r.detailed_position ? ` · ${r.detailed_position}` : ''} • ` : ''}{formatDate(r.created_at)}
                         {r.note ? ` • ${r.note}` : ''}
                       </Typography>
                     </Box>

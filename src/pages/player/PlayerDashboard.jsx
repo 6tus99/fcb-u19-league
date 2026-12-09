@@ -1,3 +1,4 @@
+import PlayerPositionEditor from '../../components/PlayerPositionEditor';
 import { mergeSquad } from '../../utils/squad';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -150,6 +151,7 @@ export default function PlayerDashboard() {
     <div>
       <PageHeader title="My Team" subtitle="Your club, squad and fixtures" />
 
+      <GlassCard title="My playing position" sx={{ mb: 3 }}><PlayerPositionEditor ownProfileId={profile.id} /></GlassCard>
       <Paper
         sx={{
           p: { xs: 3, md: 4 },

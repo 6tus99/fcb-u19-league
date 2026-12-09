@@ -131,6 +131,7 @@ export default function ManageRequests() {
                   <TableRow key={r.id} hover>
                     <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {requestPlayerName(r)}
+                      {(r.main_position || r.detailed_position) && <Typography component="div" variant="caption">{r.main_position}{r.detailed_position ? ` · ${r.detailed_position}` : ''}</Typography>}
                       <Typography component="div" variant="caption" color="text.secondary" sx={{ fontWeight: 400 }}>
                         {r.player?.email || 'Squad name only — no website account'}
                         {r.type === 'link_player' && ` → ${r.player?.full_name || ''} (registered account)`}
