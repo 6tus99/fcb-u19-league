@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import useAutoRefresh from '../../hooks/useAutoRefresh';
+import { requestPlayerName } from '../../utils/squad';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
@@ -19,13 +21,13 @@ import { formatDate } from '../../utils/standings';
 import supabase from '../../lib/supabase';
 
 export default function AdminDashboard() {
-  const [counts, setCounts] = useState({ users: 0, teams: 0, scheduled: 0, live: 0, finkished: 0, news: 0, officials: 0 });
+  const [counts, setCounts] = useState({ users: 0, teams: 0, scheduled: 0, live: 0, finished: 0, news: 0, officials: 0 });
   const [teams, setTeams] = useState([]);
   const [recent, setRecent] = useState([]);
   const [pending, setPending] = useState([]);
   const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     const count = (table) => supabase.from(table).select('*', { count: 'exact', head: true });
     Promise.all([
       count('profiles'),
@@ -61,6 +63,8 @@ export default function AdminDashboard() {
       setLoaded(true);
     });
   }, []);
+  useEffect(() => { load(); }, [load]);
+  useAutoRefresh(load, 15000);
 
   if (!loaded) return <LoadingSpinner message="Loading admin dashboard…" />;
 
@@ -119,14 +123,14 @@ export default function AdminDashboard() {
             {pending.map((r) => (
               <Box key={r.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
                 <Chip
-                  label={r.type === 'add_player' ? 'Add player' : 'Transfer'}
+                  label={r.type === 'link_player' ? 'Link account' : r.type === 'add_player' ? 'Add player' : 'Transfer'}
                   size="small"
                   color="warning"
                   sx={{ fontWeight: 700, height: 20, fontSize: 11 }}
                 />
-                <Typography sx={{ fontWeight: 600 }}>{r.player?.full_name || 'Unknown'}</Typography>
+                <Typography sx={{ fontWeight: 600 }}>{requestPlayerName(r)}</Typography>
                 <Typography color="text.secondary" sx={{ flexGrow: 1 }}>
-                  {r.type === 'add_player'
+                  {r.type !== 'transfer'
                     ? `to ${r.team?.name || 'team'}`
                     : `from ${r.from_team?.name || '?'} to ${r.team?.name || '?'}`}
                   {' • requested by '}

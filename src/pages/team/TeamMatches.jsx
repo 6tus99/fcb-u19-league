@@ -1,3 +1,6 @@
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
 import React, { useCallback, useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import PageHeader from '../../components/PageHeader';
@@ -16,6 +19,8 @@ import useAutoRefresh from '../../hooks/useAutoRefresh';
  */
 export default function TeamMatches() {
   const { profile } = useAuth();
+  const [params] = useSearchParams();
+  const winsOnly = params.get('result') === 'wins';
   const [teams, setTeams] = useState([]);
   const [matches, setMatches] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -56,7 +61,7 @@ export default function TeamMatches() {
         (b.scheduled_at ? new Date(b.scheduled_at) : Infinity)
     );
   const upcoming = mine.filter((m) => m.status !== 'finished');
-  const recent = mine.filter((m) => m.status === 'finished').reverse();
+  const recent = mine.filter(m => m.status === 'finished' && (!winsOnly || (m.home_team_id === team.id ? m.home_score > m.away_score : m.away_score > m.home_score))).reverse();
 
   return (
     <div>
@@ -65,7 +70,8 @@ export default function TeamMatches() {
         subtitle="Every match your team has played or will play this season"
       />
 
-      <GlassCard title={`Upcoming (${upcoming.length})`} accent="orange" sx={{ mb: 3 }}>
+      {winsOnly && <Alert severity="info" sx={{ mb: 2 }} action={<Button component={RouterLink} to={profile.role === 'manager' ? '/manager/matches' : '/player/matches'}>All team matches</Button>}>Showing this team's wins only.</Alert>}
+      {!winsOnly && <GlassCard title={`Upcoming (${upcoming.length})`} accent="orange" sx={{ mb: 3 }}>
         {upcoming.length === 0 ? (
           <EmptyState message="No upcoming matches for your team." />
         ) : (
@@ -75,11 +81,11 @@ export default function TeamMatches() {
             ))}
           </Box>
         )}
-      </GlassCard>
+      </GlassCard>}
 
-      <GlassCard title={`Recent results (${recent.length})`} accent="green">
+      <GlassCard title={`${winsOnly ? 'Wins' : 'Recent results'} (${recent.length})`} accent="green">
         {recent.length === 0 ? (
-          <EmptyState message="Your team hasn't played a match yet." />
+          <EmptyState message={winsOnly ? 'No wins recorded yet.' : "Your team hasn't played a match yet."} />
         ) : (
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
             {recent.map((m) => (

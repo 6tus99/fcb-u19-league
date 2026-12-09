@@ -1,3 +1,6 @@
+import ActivityInbox from '../../components/ActivityInbox';
+import { useAuth } from '../../context/AuthContext';
+import { useActivityAttention } from '../../context/ActivityAttentionContext';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
@@ -17,6 +20,12 @@ import useMatchUpdates from '../../hooks/useMatchUpdates';
 import { parseAdverts } from '../../utils/adverts';
 
 export default function FanDashboard() {
+  const { profile } = useAuth();
+  const { dashboardUnread } = useActivityAttention();
+  // Fans can receive team approval/link results without an activated role.
+  // Keep these out of the ordinary bell, but don't strand their updates.
+  const [showTeamUpdates, setShowTeamUpdates] = useState(false);
+  useEffect(() => { if (dashboardUnread > 0) setShowTeamUpdates(true); }, [dashboardUnread]);
   const [teams, setTeams] = useState([]);
   const [matches, setMatches] = useState([]);
   const [news, setNews] = useState([]);
@@ -128,6 +137,7 @@ export default function FanDashboard() {
 
   return (
     <Box>
+      {profile?.role === 'fan' && showTeamUpdates && <ActivityInbox channel="dashboard" roleHome="/fan" />}
       {updatesDelayed && <Alert severity="warning" sx={{ mb:2 }}>Live updates are reconnecting. Changes may be delayed; automatic refresh will catch up when connected.</Alert>}
 
       {/* Ad slot — sponsor banner placed by the league admin (League Settings). */}

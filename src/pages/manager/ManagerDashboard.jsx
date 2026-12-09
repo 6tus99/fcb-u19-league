@@ -206,7 +206,7 @@ export default function ManagerDashboard() {
             label="Position"
             value={rank ? `#${rank} of ${teams.length}` : '—'}
             tone="blue"
-            to="/standings"
+            to="/standings?detail=1"
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
@@ -215,6 +215,7 @@ export default function ManagerDashboard() {
             label="Points"
             value={row ? row.Pts : 0}
             tone="green"
+            to="/standings?detail=1"
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
@@ -224,6 +225,7 @@ export default function ManagerDashboard() {
             value={row ? row.W : 0}
             sub={row ? `${row.D} draws • ${row.L} losses` : ''}
             tone="amber"
+            to="/manager/matches?result=wins"
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
@@ -232,6 +234,7 @@ export default function ManagerDashboard() {
             label="Squad size"
             value={squad.length}
             tone="slate"
+            onClick={() => { const section = document.getElementById('manager-squad'); section?.scrollIntoView({ block: 'start' }); section?.focus({ preventScroll: true }); }}
           />
         </Grid>
       </Grid>
@@ -251,7 +254,7 @@ export default function ManagerDashboard() {
           </GlassCard>
         </Grid>
         <Grid size={{ xs: 12, md: 5 }}>
-          <GlassCard title={`Squad (${squad.length})`}>
+          <Box id="manager-squad" tabIndex={-1} sx={{ scrollMarginTop: '140px', '&:focus-visible': { outline: '3px solid', outlineColor: 'primary.main' } }}><GlassCard title={`Squad (${squad.length})`}>
             {squad.length === 0 ? (
               <EmptyState message="No approved squad members yet. Submit a player name below for admin approval." />
             ) : (
@@ -267,7 +270,7 @@ export default function ManagerDashboard() {
                 ))}
               </Box>
             )}
-          </GlassCard>
+          </GlassCard></Box>
           <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: 'block' }}>
             Player events (goals, cards) can be recorded by the commissioner during live match control.{' '}
             <RouterLink to="/standings" style={{ fontWeight: 700 }}>

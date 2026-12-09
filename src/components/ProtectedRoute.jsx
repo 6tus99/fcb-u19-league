@@ -1,3 +1,4 @@
+import ActivityInbox from './ActivityInbox';
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -40,5 +41,5 @@ export default function ProtectedRoute({ roles, children }) {
   if (roles && !roles.includes(profile.role)) return <Navigate to={homeForRole(profile.role)} replace />;
   // Role authorisation first, then password verification, before mounting
   // any dashboard page. The outer signed-in/public layout remains PIN-free.
-  return roles ? <DashboardGate>{children}</DashboardGate> : children;
+  return roles ? <DashboardGate><ActivityInbox channel="dashboard" roleHome={dashboardForRole(profile.role)} />{children}</DashboardGate> : children;
 }

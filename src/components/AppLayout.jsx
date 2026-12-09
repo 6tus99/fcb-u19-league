@@ -1,3 +1,5 @@
+import { ActivityAttentionProvider, useActivityAttention } from '../context/ActivityAttentionContext';
+import { notificationChannel } from '../utils/notificationRouting';
 import PlayerPositionEditor from './PlayerPositionEditor';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
@@ -112,6 +114,12 @@ const ROLE_LABEL = {
 };
 
 export default function AppLayout() {
+  const { profile } = useAuth();
+  return <ActivityAttentionProvider key={`${profile?.id || 'signed-out'}:${profile?.role || ''}`}><AppLayoutContent /></ActivityAttentionProvider>;
+}
+
+function AppLayoutContent() {
+  const activity = useActivityAttention();
   const { profile, signOut, refreshProfile } = useAuth();
 
   // heartbeat: keep my "last seen" fresh for the Messages screen
@@ -152,12 +160,6 @@ export default function AppLayout() {
   const [composerOpen, setComposerOpen] = useState(false);
   const inConversation = /^\/messages\/.+/.test(location.pathname);
   const shortcutsApplicable = !inConversation;
-  const [bellActivity, setBellActivity] = useState(0);
-  useEffect(() => {
-    const update = (event) => setBellActivity(Number(event.detail?.count) || 0);
-    window.addEventListener('notification-attention', update);
-    return () => window.removeEventListener('notification-attention', update);
-  }, []);
   const shortcutTrayVisible = drawerOpen && !composerOpen;
 
   useEffect(() => {
@@ -245,7 +247,7 @@ export default function AppLayout() {
     // Don't toast notifications that arrived before this session opened.
     supabase
       .from('notifications')
-      .select('id')
+      .select('id').eq('user_id', profile.id)
       .order('created_at', { ascending: false })
       .limit(1)
       .then(({ data }) => {
@@ -258,6 +260,7 @@ export default function AppLayout() {
         { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${profile.id}` },
         (payload) => {
           lastNotifRef.current = payload.new?.id;
+          if (notificationChannel(payload.new) !== 'general') return;
           setToast({ id: payload.new?.id, title: payload.new?.title, body: payload.new?.body, link: payload.new?.link });
         }
       )
@@ -265,12 +268,13 @@ export default function AppLayout() {
     const pollId = setInterval(async () => {
       const { data } = await supabase
         .from('notifications')
-        .select('id, title, body, link')
+        .select('id, title, body, link').eq('user_id', profile.id)
         .order('created_at', { ascending: false })
         .limit(1);
       const n = data?.[0];
       if (n && n.id !== lastNotifRef.current) {
         lastNotifRef.current = n.id;
+        if (notificationChannel(n) !== 'general') return;
         setToast({ id: n.id, title: n.title, body: n.body, link: n.link });
       }
     }, 20000);
@@ -332,18 +336,21 @@ export default function AppLayout() {
   const loadUnread = useCallback(async () => {
     const myId = profile?.id;
     if (!myId) return;
-    const { count } = await supabase
+    const { count, error } = await supabase
       .from('messages')
       .select('*', { count: 'exact', head: true })
       .eq('recipient_id', myId)
       .is('read_at', null);
-    setUnreadMsgs(count || 0);
+    if (!error) setUnreadMsgs(count || 0);
   }, [profile?.id]);
   useAutoRefresh(loadUnread, 15000);
 
   useEffect(() => {
     if (!profile?.id) return undefined;
     loadUnread();
+    const focusUnread = () => { if (document.visibilityState !== 'hidden') loadUnread(); };
+    window.addEventListener('focus', focusUnread);
+    document.addEventListener('visibilitychange', focusUnread);
     const channel = supabase
       .channel('unread-badge')
       .on(
@@ -359,6 +366,8 @@ export default function AppLayout() {
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
+      window.removeEventListener('focus', focusUnread);
+      document.removeEventListener('visibilitychange', focusUnread);
     };
   }, [profile?.id, loadUnread]);
 
@@ -562,9 +571,11 @@ export default function AppLayout() {
               <Button
                 size="small"
                 variant={inRoleArea ? 'contained' : 'outlined'}
-                startIcon={<SpaceDashboardRounded fontSize="small" />}
+                startIcon={<Badge variant="dot" color="error" invisible={!(activity.dashboardUnread || activity.pendingRequests || activity.error)}><SpaceDashboardRounded fontSize="small" /></Badge>}
                 onClick={requestDashboardEntry}
                 aria-label="My dashboard"
+                data-dashboard-attention={Boolean(activity.dashboardUnread || activity.pendingRequests)}
+                title={activity.pendingRequests ? `${activity.pendingRequests} pending team requests` : activity.dashboardUnread ? `${activity.dashboardUnread} dashboard updates` : activity.error || undefined}
                 sx={{
                   flexShrink: 0,
                   fontWeight: 700,
@@ -676,14 +687,14 @@ export default function AppLayout() {
         <RotaryShortcutDrawer
           open={shortcutTrayVisible}
           onToggle={setDrawerOpen}
-          activityCount={unreadMsgs + bellActivity}
+          activityCount={unreadMsgs + activity.bettingUnread}
           items={[
             { id: 'create', label: 'Create post', icon: <AddRounded />, onActivate: () => {
               if (isKumaStand) window.dispatchEvent(new Event('open-social-composer'));
               else navigate('/social', { state: { openComposer: true } });
             } },
             { id: 'messages', label: 'Messages', count: unreadMsgs, icon: <ChatRounded />, onActivate: () => navigate('/messages') },
-            ...(showBetting ? [{ id: 'betting', label: 'Betting', icon: (
+            ...(showBetting ? [{ id: 'betting', label: 'Betting', count: activity.bettingUnread, icon: (
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 2" />
                 <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />

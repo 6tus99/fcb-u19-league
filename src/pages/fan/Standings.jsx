@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import React, { useCallback, useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Collapse from '@mui/material/Collapse';
@@ -17,7 +18,8 @@ export default function Standings() {
   const [teams, setTeams] = useState([]);
   const [matches, setMatches] = useState([]);
   const [loaded, setLoaded] = useState(false);
-  const [detailed, setDetailed] = useState(false); // trimmed by default, tap to expand
+  const [params] = useSearchParams();
+  const [detailed, setDetailed] = useState(params.get('detail') === '1'); // trimmed by default, tap to expand
 
   const load = useCallback(() => {
     Promise.all([supabase.from('teams').select('*'), supabase.from('matches').select('*')]).then(([t, m]) => {

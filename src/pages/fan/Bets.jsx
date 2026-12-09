@@ -1,3 +1,4 @@
+import ActivityInbox from '../../components/ActivityInbox';
 import React, { useCallback, useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Grid from '@mui/material/Grid';
@@ -95,6 +96,7 @@ export default function Bets() {
         subtitle="Virtual points only — for fun. No real money, ever."
       />
 
+      <ActivityInbox channel="betting" />
       {message && (
         <Alert severity={message.severity} sx={{ mb: 2 }} onClose={() => setMessage(null)}>
           {message.text}

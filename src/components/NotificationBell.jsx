@@ -1,3 +1,4 @@
+import { notificationChannel } from '../utils/notificationRouting';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Badge from '@mui/material/Badge';
@@ -36,7 +37,7 @@ function saveAcknowledged(userId, ids) {
 async function unreadNotificationIds(userId) {
   const rows = [];
   for (let page = 0; ; page += 1) {
-    const result = await supabase.from('notifications').select('id, created_at')
+    const result = await supabase.from('notifications').select('id, title, link, read_at, created_at')
       .eq('user_id', userId).is('read_at', null)
       .order('created_at', { ascending: false }).order('id', { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
@@ -87,9 +88,9 @@ export default function NotificationBell() {
       setLoading(false);
       return;
     }
-    const data = responses.flatMap((r) => r.data || []);
+    const data = responses.flatMap((r) => r.data || []).filter(n => notificationChannel(n) === 'general');
     setItems(data);
-    const unreadRows = count.data || [];
+    const unreadRows = (count.data || []).filter(n => notificationChannel(n) === 'general');
     unreadIdsRef.current = unreadRows.map((notice) => notice.id);
     const currentIds = new Set(unreadIdsRef.current);
     // Prune IDs that are now read/deleted so local storage does not grow forever.
@@ -200,7 +201,7 @@ export default function NotificationBell() {
   };
 
   const openItem = async (n) => {
-    await markRead([n]);
+    if (!await markRead([n])) return;
     setAnchorEl(null);
     if (n.link) navigate(n.link);
   };
@@ -263,7 +264,7 @@ export default function NotificationBell() {
               <Collapse in={Boolean(expanded[group.key])} unmountOnExit>
                 <Box id={`match-updates-${group.matchId}`} sx={{ px: 1.5, pb: 1.5 }}>
                   <Button fullWidth variant="contained" size="small" sx={{ mb: 1 }} onClick={async () => {
-                    await markRead(group.events);
+                    if (!await markRead(group.events)) return;
                     setAnchorEl(null);
                     navigate(`/matches/${group.matchId}`);
                   }}>{match?.status === 'finished' ? 'Open match & timeline' : 'Open live match'}</Button>

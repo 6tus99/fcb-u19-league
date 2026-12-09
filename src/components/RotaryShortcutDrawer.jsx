@@ -154,7 +154,7 @@ export default function RotaryShortcutDrawer({ open, onToggle, items, activityCo
       </Box>
       <Box sx={{ position: 'absolute', right: 0, top: open ? 98 : 77, pointerEvents: 'none' }}>
         <IconButton disableRipple id="shortcut-tray-toggle" aria-label={open ? 'Hide shortcuts' : 'Show shortcuts'} aria-expanded={open} aria-controls="shortcut-tray" onClick={() => onToggle(!open)}
-          title={activityCount > 0 ? `${activityCount} unread updates — ${open ? 'hide' : 'show'} shortcuts` : undefined}
+          title={activityCount > 0 ? `${activityCount} unread messages / betting updates — ${open ? 'hide' : 'show'} shortcuts` : undefined}
           sx={{ width: open ? 44 : 78, height: open ? 48 : 90, p: 0, pointerEvents: 'auto', clipPath: open ? 'none' : 'inset(0 0 0 24px)', bgcolor: 'transparent', color: dark ? '#e4f6bd' : '#b4ed00', border: 0, boxShadow: 'none',
             '&:hover, &:active, &.Mui-focusVisible': { bgcolor: 'transparent' },
             '&:focus-visible': { outline: `2px solid ${dark ? '#b4e663' : '#17276a'}`, outlineOffset: -4 },
