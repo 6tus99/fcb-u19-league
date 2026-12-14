@@ -571,11 +571,11 @@ function AppLayoutContent() {
               <Button
                 size="small"
                 variant={inRoleArea ? 'contained' : 'outlined'}
-                startIcon={<Badge variant="dot" color="error" invisible={!(activity.dashboardUnread || activity.pendingRequests || activity.error)}><SpaceDashboardRounded fontSize="small" /></Badge>}
+                startIcon={<Badge variant="dot" color="error" invisible={!activity.dashboardUnread}><SpaceDashboardRounded fontSize="small" /></Badge>}
                 onClick={requestDashboardEntry}
                 aria-label="My dashboard"
-                data-dashboard-attention={Boolean(activity.dashboardUnread || activity.pendingRequests)}
-                title={activity.pendingRequests ? `${activity.pendingRequests} pending team requests` : activity.dashboardUnread ? `${activity.dashboardUnread} dashboard updates` : activity.error || undefined}
+                data-dashboard-attention={Boolean(activity.dashboardUnread)}
+                title={activity.dashboardUnread ? `${activity.dashboardUnread} unread dashboard updates` : undefined}
                 sx={{
                   flexShrink: 0,
                   fontWeight: 700,
