@@ -1,4 +1,4 @@
-import TeamBadge from '../../components/TeamBadge';
+import TeamProfileHeader from '../../components/TeamProfileHeader';
 import TeamProfileEditor from '../../components/TeamProfileEditor';
 import BulkSquadEntry from '../../components/BulkSquadEntry';
 import PlayerPositionEditor from '../../components/PlayerPositionEditor';
@@ -9,7 +9,6 @@ import DialogActions from '@mui/material/DialogActions';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
-import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import Grid from '@mui/material/Grid';
 import Button from '@mui/material/Button';
@@ -21,7 +20,6 @@ import LeaderboardRounded from '@mui/icons-material/LeaderboardRounded';
 import EmojiEventsRounded from '@mui/icons-material/EmojiEventsRounded';
 import LeagueLogo from '../../components/LeagueLogo';
 import PersonRounded from '@mui/icons-material/PersonRounded';
-import { alpha } from '@mui/material/styles';
 import StatTile from '../../components/StatTile';
 import PageHeader from '../../components/PageHeader';
 import GlassCard from '../../components/GlassCard';
@@ -162,44 +160,10 @@ export default function ManagerDashboard() {
     <div>
       <PageHeader title="My Team" subtitle="Manager dashboard" />
 
-      <Paper
-        sx={{
-          p: { xs: 3, md: 4 },
-          borderRadius: 3.5,
-          border: '1px solid',
-          borderColor: 'cardBorder',
-          mb: 3,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 2,
-          flexWrap: 'wrap',
-          bgcolor: 'tint',
-          backgroundImage: `linear-gradient(120deg, ${alpha(team.primary_color, 0.22)} 0%, rgba(0,0,0,0) 60%)`,
-        }}
-      >
-        <TeamBadge team={team} size={64} />
-        <Box sx={{ flexGrow: 1 }}>
-          <Typography variant="h4">{team.name}</Typography>
-          {row && (
-            <Typography color="text.secondary">
-              {row.P} played • {row.W}–{row.D}–{row.L} • {row.GF}–{row.GA} goals •{' '}
-              <Typography component="span" sx={{ color: 'primary.main', fontWeight: 800 }}>{row.Pts} points</Typography>
-            </Typography>
-          )}
-        </Box>
-        {row && (
-          <Box sx={{ textAlign: 'center' }}>
-            <Typography variant="h3" sx={{ fontWeight: 900, color: 'primary.main' }}>
-              #{rank}
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              in the table
-            </Typography>
-          </Box>
-        )}
-      </Paper>
-
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}><Button component={RouterLink} to={`/teams/${team.id}`}>View team profile</Button><TeamProfileEditor key={team.id} team={team} onSaved={loadClub} /></Box>
+      <TeamProfileHeader team={team} row={row} rank={rank} showBio headingComponent="h2" actions={<>
+        <Button component={RouterLink} to={`/teams/${team.id}`}>View team profile</Button>
+        <TeamProfileEditor key={team.id} team={team} onSaved={loadClub} />
+      </>} />
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
