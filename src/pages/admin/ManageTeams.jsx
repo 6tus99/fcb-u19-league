@@ -1,3 +1,6 @@
+import TeamBadge from '../../components/TeamBadge';
+import TeamProfileEditor from '../../components/TeamProfileEditor';
+import { Link as RouterLink } from 'react-router-dom';
 import React, { useCallback, useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,7 +14,6 @@ import EmptyState from '../../components/EmptyState';
 import AddRounded from '@mui/icons-material/AddRounded';
 import EditRounded from '@mui/icons-material/EditRounded';
 import DeleteRounded from '@mui/icons-material/DeleteRounded';
-import { readableTextOn } from '../../utils/standings';
 import supabase from '../../lib/supabase';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
 
@@ -138,15 +140,15 @@ export default function ManageTeams() {
           <Box sx={{ display: 'flex', flexDirection: 'column' }}>
             {teams.map((t) => (
               <Box key={t.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.25, borderBottom: '1px solid', borderColor: 'cardBorder', flexWrap: 'wrap' }}>
-                <Box sx={{ width: 34, height: 34, borderRadius: '50%', bgcolor: t.primary_color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Typography sx={{ fontWeight: 900, color: readableTextOn(t.primary_color), fontSize: 12 }}>{t.short_name}</Typography>
-                </Box>
+                <TeamBadge team={t} size={40} />
                 <Box sx={{ flex: 1, minWidth: 140 }}>
                   <Typography sx={{ fontWeight: 700 }}>{t.name}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     {t.city}{t.stadium ? ` • ${t.stadium}` : ''} • {matchCount(t.id)} matches
                   </Typography>
                 </Box>
+                <Button size="small" component={RouterLink} to={`/teams/${t.id}`}>View team</Button>
+                <TeamProfileEditor team={t} onSaved={load} />
                 <Button size="small" startIcon={<EditRounded />} onClick={() => startEdit(t)}>
                   Edit
                 </Button>

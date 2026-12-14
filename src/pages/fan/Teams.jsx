@@ -1,3 +1,4 @@
+import TeamBadge from '../../components/TeamBadge';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
@@ -55,7 +56,7 @@ export default function Teams() {
             >
               <CardContent>
                 <Box sx={{ height: 6, borderRadius: 3, bgcolor: t.primary_color, mb: 2 }} />
-                <Typography variant="h6">{t.name}</Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}><TeamBadge team={t} size={52} /><Typography variant="h6" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{t.name}</Typography></Box>
                 <Typography color="text.secondary" variant="body2">
                   {t.short_name}
                   {t.city ? ` • ${t.city}` : ''}

@@ -1,3 +1,5 @@
+import TeamBadge from '../../components/TeamBadge';
+import TeamProfileEditor from '../../components/TeamProfileEditor';
 import BulkSquadEntry from '../../components/BulkSquadEntry';
 import PlayerPositionEditor from '../../components/PlayerPositionEditor';
 import { MAIN_POSITIONS } from '../../utils/playerPositions';
@@ -27,7 +29,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import MatchCard from '../../components/MatchCard';
 import EmptyState from '../../components/EmptyState';
 import StatusChip from '../../components/StatusChip';
-import { computeStandings, formatDate, readableTextOn } from '../../utils/standings';
+import { computeStandings, formatDate } from '../../utils/standings';
 import { useAuth } from '../../context/AuthContext';
 import supabase from '../../lib/supabase';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
@@ -175,9 +177,7 @@ export default function ManagerDashboard() {
           backgroundImage: `linear-gradient(120deg, ${alpha(team.primary_color, 0.22)} 0%, rgba(0,0,0,0) 60%)`,
         }}
       >
-        <Box sx={{ width: 54, height: 54, borderRadius: '50%', bgcolor: team.primary_color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <Typography sx={{ fontWeight: 900, color: readableTextOn(team.primary_color) }}>{team.short_name}</Typography>
-        </Box>
+        <TeamBadge team={team} size={64} />
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h4">{team.name}</Typography>
           {row && (
@@ -199,6 +199,7 @@ export default function ManagerDashboard() {
         )}
       </Paper>
 
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}><Button component={RouterLink} to={`/teams/${team.id}`}>View team profile</Button><TeamProfileEditor key={team.id} team={team} onSaved={loadClub} /></Box>
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
