@@ -1,3 +1,5 @@
+import { useActivityAttention } from '../context/ActivityAttentionContext';
+import { workflowAttentionStyles } from '../utils/workflowAttentionStyles';
 import React from 'react';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
@@ -14,8 +16,10 @@ const ACCENTS = {
   orange: (t) => t.palette.primary.main,
 };
 
-export default function GlassCard({ title, action, children, sx, accent }) {
+export default function GlassCard({ title, action, children, sx, accent, attentionKey }) {
   const theme = useTheme();
+  const { dashboardTargets, pendingRequests } = useActivityAttention();
+  const needsAttention = Boolean(attentionKey && (attentionKey === 'requests' ? pendingRequests > 0 : (dashboardTargets || []).includes(attentionKey)));
   const dark = theme.palette.mode === 'dark';
   const baseShadow = dark
     ? '0 8px 24px rgba(2,12,24,.32), inset 0 1px 0 rgba(205,224,235,.05)'
@@ -23,7 +27,7 @@ export default function GlassCard({ title, action, children, sx, accent }) {
   const accentColor = accent && ACCENTS[accent] ? ACCENTS[accent](theme) : null;
 
   return (
-    <Card
+    <Card data-workflow-target={attentionKey} data-workflow-attention={attentionKey ? needsAttention : undefined}
       sx={{
         bgcolor: 'tint',
         // dark mode: a soft blue glow from the top-left so cards read as
@@ -36,9 +40,11 @@ export default function GlassCard({ title, action, children, sx, accent }) {
         backdropFilter: 'blur(8px)',
         boxShadow: baseShadow,
         ...(sx || {}),
+        ...(needsAttention ? workflowAttentionStyles(theme) : {}),
       }}
     >
       <CardContent>
+        {needsAttention && <Typography component="div" variant="caption" sx={{ color: 'primary.main', fontWeight: 900, mb: 1 }}>● Needs attention</Typography>}
         {(title || action) && (
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
             {title && (

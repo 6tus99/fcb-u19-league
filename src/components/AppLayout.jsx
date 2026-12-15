@@ -1,3 +1,4 @@
+import { FAN_NAVIGATION, ROLE_NAVIGATION } from '../utils/dashboardGuidance';
 import { ActivityAttentionProvider, useActivityAttention } from '../context/ActivityAttentionContext';
 import { notificationChannel } from '../utils/notificationRouting';
 import PlayerPositionEditor from './PlayerPositionEditor';
@@ -53,53 +54,7 @@ import { homeForRole, dashboardForRole } from './ProtectedRoute';
 import NotificationBell from './NotificationBell';
 import supabase from '../lib/supabase';
 
-const NAV = {
-  official: [ { to: '/official', label: 'My assignments' }, { to: '/social', label: 'Pa-Stand' }, { to: '/news', label: 'News' } ],
-  admin: [
-    { to: '/admin', label: 'Dashboard' },
-    { to: '/admin/users', label: 'Users' },
-    { to: '/admin/requests', label: 'Requests' },
-    { to: '/admin/teams', label: 'Teams' },
-    { to: '/admin/matches', label: 'Matches' },
-    { to: '/admin/news', label: 'News Desk' },
-    { to: '/admin/officials', label: 'Officials' },
-    { to: '/admin/settings', label: 'Settings' },
-    { to: '/social', label: 'Pa-Stand' },
-    { to: '/news', label: 'News' },
-  ],
-  commissioner: [
-    { to: '/commissioner/match-center', label: 'Match Center' },
-    { to: '/standings', label: 'Standings' },
-    { to: '/social', label: 'Pa-Stand' },
-    { to: '/news', label: 'News' },
-  ],
-  manager: [
-    { to: '/manager', label: 'My Team' },
-    { to: '/manager/matches', label: 'Team Matches' },
-    { to: '/standings', label: 'Standings' },
-    { to: '/social', label: 'Pa-Stand' },
-    { to: '/news', label: 'News' },
-  ],
-  player: [
-    { to: '/player', label: 'My Team' },
-    { to: '/player/matches', label: 'Team Matches' },
-    { to: '/standings', label: 'Standings' },
-    { to: '/social', label: 'Pa-Stand' },
-    { to: '/news', label: 'News' },
-  ],
-  editor: [
-    { to: '/fan', label: 'Home' },
-    { to: '/editor/news', label: 'News Desk' },
-    { to: '/social', label: 'Pa-Stand' },
-    { to: '/news', label: 'News' },
-  ],
-  fan: [
-    { to: '/fan', label: 'Home' },
-    { to: '/social', label: 'Pa-Stand' },
-    { to: '/standings', label: 'Standings' },
-    { to: '/news', label: 'News' },
-  ],
-};
+const NAV = { ...ROLE_NAVIGATION, fan: FAN_NAVIGATION };
 
 const NAV_ICONS = { '/fan': HomeRounded, '/social': StadiumRounded, '/standings': LeaderboardRounded, '/news': NewspaperRounded };
 
@@ -159,7 +114,7 @@ function AppLayoutContent() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const inConversation = /^\/messages\/.+/.test(location.pathname);
-  const shortcutsApplicable = !inConversation;
+  const shortcutsApplicable = !inConversation && !isDashboardPath(location.pathname);
   const shortcutTrayVisible = drawerOpen && !composerOpen;
 
   useEffect(() => {
@@ -309,19 +264,10 @@ function AppLayoutContent() {
     window.location.reload(); // re-fetch the profile so the new role applies
   };
 
-  // Layout mode. Everyone lands in the FAN layout after logging in; when
-  // they click "My dashboard" (or land directly inside their dashboard
-  // area), the layout switches to their ROLE layout and stays there —
-  // even while they open shared pages like Standings. The home button
-  // takes them back to the fan view.
+  // Public pages always use the fan shell; role pages contain only work tools.
   const inRoleAreaPath = isDashboardPath(location.pathname);
-  const [view, setView] = useState(profile.role !== 'fan' && inRoleAreaPath ? 'role' : 'fan');
+  const view = profile.role !== 'fan' && inRoleAreaPath ? 'role' : 'fan';
   const items = view === 'role' ? NAV[profile.role] || NAV.fan : NAV.fan;
-
-  useEffect(() => {
-    if (inRoleAreaPath && profile.role !== 'fan') setView('role');
-    else if (location.pathname === '/fan') setView('fan');
-  }, [inRoleAreaPath, location.pathname, profile.role]);
 
   // All dashboard entry points now share the route-level password gate.
   // This button only chooses the destination; notifications, bookmarks,
@@ -493,7 +439,6 @@ function AppLayoutContent() {
             onClick={
               inRoleArea
                 ? () => {
-                    setView('fan');
                     navigate('/fan');
                   }
                 : handleBack
@@ -571,11 +516,11 @@ function AppLayoutContent() {
               <Button
                 size="small"
                 variant={inRoleArea ? 'contained' : 'outlined'}
-                startIcon={<Badge variant="dot" color="error" invisible={!activity.dashboardUnread}><SpaceDashboardRounded fontSize="small" /></Badge>}
+                startIcon={<Badge variant="dot" color="error" invisible={!activity.dashboardNewCount}><SpaceDashboardRounded fontSize="small" /></Badge>}
                 onClick={requestDashboardEntry}
                 aria-label="My dashboard"
-                data-dashboard-attention={Boolean(activity.dashboardUnread)}
-                title={activity.dashboardUnread ? `${activity.dashboardUnread} unread dashboard updates` : undefined}
+                data-dashboard-attention={Boolean(activity.dashboardNewCount)}
+                title={activity.dashboardNewCount ? `${activity.dashboardNewCount} new dashboard updates` : undefined}
                 sx={{
                   flexShrink: 0,
                   fontWeight: 700,

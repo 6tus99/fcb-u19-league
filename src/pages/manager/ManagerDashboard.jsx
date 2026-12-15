@@ -104,7 +104,7 @@ export default function ManagerDashboard() {
       <div>
         <PageHeader title="My Team" subtitle="Manager area" />
         {message && <Alert severity={message.severity} sx={{ mb: 2 }}>{message.text}</Alert>}
-        <GlassCard>
+        <GlassCard attentionKey="squad">
           <EmptyState message="You are not assigned to a team yet. Ask your league admin to assign you." />
         </GlassCard>
       </div>
@@ -292,7 +292,7 @@ export default function ManagerDashboard() {
           </GlassCard>
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <GlassCard title="Squad requests">
+          <GlassCard attentionKey="squad" title="Squad requests">
             {requests.length === 0 ? (
               <EmptyState message="No requests yet. When you add a player, the request appears here until the admin responds." />
             ) : (

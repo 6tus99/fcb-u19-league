@@ -116,7 +116,7 @@ export default function OfficialDashboard() {
       <Box sx={{ display: 'grid', gap: 2 }}>
         <Button onClick={load}>Refresh assignments</Button>
         {!matches.length && <Alert severity="info">No matches assigned yet.</Alert>}
-        {matches.map(m => <GlassCard key={m.id} title={`${name(m.home_team_id)} v ${name(m.away_team_id)}`}>
+        {matches.map(m => <GlassCard attentionKey="assignments" key={m.id} title={`${name(m.home_team_id)} v ${name(m.away_team_id)}`}>
           <Chip label={DUTY_LABELS[officialDuty(m,official.id)]} sx={{ mb: 1 }} />
           <Typography>{formatDate(m.scheduled_at,true)} · {m.venue || 'Venue TBC'}</Typography>
           <Typography variant="body2">Status: {m.status}</Typography>

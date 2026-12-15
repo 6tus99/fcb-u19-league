@@ -33,3 +33,10 @@ test('active fan navigation always shows its icon; inactive items follow the act
   expect(shouldShowFanNavigationIcon(false, true)).toBe(false);
   expect(shouldShowFanNavigationIcon(false, false)).toBe(true);
 });
+
+test('dashboard root is not active alongside a deeper work window',()=>{
+ for(const root of ['/admin','/manager','/player','/official']){
+  expect(navigationItemActive(root,root)).toBe(true);expect(navigationItemActive(root+'/matches',root)).toBe(false);
+ }
+ expect(navigationItemActive('/commissioner/match-center/reports','/commissioner/match-center')).toBe(true);
+});

@@ -189,7 +189,7 @@ export default function ManageNews() {
         </Alert>
       )}
 
-      <GlassCard title={editId ? 'Edit story' : 'Publish a story'} sx={{ mb: 3 }} accent="yellow">
+      <GlassCard attentionKey="newsdesk" title={editId ? 'Edit story' : 'Publish a story'} sx={{ mb: 3 }} accent="yellow">
         <Box component="form" onSubmit={handlePublish} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <TextField label="Title" required value={title} onChange={(e) => setTitle(e.target.value)} />
           <TextField

@@ -353,7 +353,7 @@ export default function ManageMatches() {
       </>
       )}
 
-      <GlassCard title={isAdmin ? `Fixtures (${matches.length})` : 'Matches'}>
+      <GlassCard attentionKey="matches" title={isAdmin ? `Fixtures (${matches.length})` : 'Matches'}>
         {isAdmin ? (
           matches.length === 0 ? (
           <EmptyState message="No matches yet — generate the full fixture above." />

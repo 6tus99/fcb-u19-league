@@ -9,6 +9,7 @@ export function leagueSection(pathname) {
 export function navigationItemActive(pathname, target) {
   if (target === '/standings') return ['/standings', '/matches', '/teams'].some((root) => inPath(pathname, root));
   if (target === '/social') return ['/social', '/messages'].some((root) => inPath(pathname, root));
+  if (['/admin', '/manager', '/player', '/official'].includes(target)) return pathname === target;
   return inPath(pathname, target);
 }
 

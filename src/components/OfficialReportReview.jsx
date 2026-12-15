@@ -30,7 +30,7 @@ function ReportReviewCard({ match, reports, names, title, onRefresh }) {
     if (error) setMessage({ severity:'error',text:error.message });
     else {setSaved(summary);setDirty(false);setMessage({ severity:'success',text:'Summary saved. Original Officials’ reports are unchanged.' });onRefresh();}
   };
-  return <GlassCard title={title}>
+  return <GlassCard attentionKey="reports" title={title}>
     <Typography variant="body2">{formatDate(match.scheduled_at,true)} · {match.venue || 'Venue TBC'} · {match.status}</Typography>
     {message && <Alert severity={message.severity} sx={{ mt:1 }}>{message.text}</Alert>}
     {!reports.length && <Typography sx={{ my:1 }}>No submitted Official reports yet. Drafts remain private.</Typography>}

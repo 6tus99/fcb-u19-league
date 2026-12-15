@@ -112,7 +112,7 @@ export default function PlayerDashboard() {
       <div>
         <PageHeader title="My Team" subtitle="Player area" />
         {message && <Alert severity={message.severity} sx={{ mb: 2 }}>{message.text}</Alert>}
-        <GlassCard>
+        <GlassCard attentionKey="team">
           <EmptyState message="You are not assigned to a team yet. Ask your team manager to add you, or ask the league admin to assign you." />
         </GlassCard>
       </div>
@@ -278,7 +278,7 @@ export default function PlayerDashboard() {
             )}
           </GlassCard>
 
-          <GlassCard title="Transfer request" sx={{ mt: 3 }}>
+          <GlassCard attentionKey="team" title="Transfer request" sx={{ mt: 3 }}>
             <Alert severity="info" sx={{ mb: 2, fontSize: 13 }}>
               Want to play for another club? Send a transfer request — the league admin approves or
               rejects it, and once approved you are moved instantly.

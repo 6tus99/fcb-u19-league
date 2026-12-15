@@ -55,13 +55,13 @@ export default function ActivityInbox({ channel, roleHome = '/fan' }) {
   };
   const unread = channel === 'dashboard' ? attention.dashboardUnread : attention.bettingUnread;
   const pending = channel === 'dashboard' ? attention.pendingRequests : 0;
-  return <GlassCard sx={{ mb: 3 }}>
+  return <GlassCard attentionKey={channel === 'dashboard' ? 'workflow' : undefined} sx={{ mb: 3 }}>
     <Box data-activity-inbox={channel}>
       <Typography variant="h6">{channel === 'dashboard' ? 'Dashboard attention' : 'Betting updates'}</Typography>
       {pending > 0 && <Alert severity="warning" sx={{ mt: 1 }} action={<Button onClick={() => navigate('/admin/requests')}>Review requests</Button>}>
         {pending} team request{pending === 1 ? '' : 's'} awaiting your approval. Reading a notification does not resolve a request.
       </Alert>}
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{unread} unread {channel === 'dashboard' ? 'dashboard' : 'betting'} update{unread === 1 ? '' : 's'}. {channel === 'dashboard' ? 'Role and team-workflow updates are kept here, separate from ordinary notifications.' : 'Bet results and betting alerts are kept here, separate from match and community notifications.'}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{unread} unread {channel === 'dashboard' ? 'dashboard' : 'betting'} update{unread === 1 ? '' : 's'}. {channel === 'dashboard' ? 'Opening your dashboard clears the red dot, not these unread updates. Green-highlighted work cards guide you to what needs attention.' : 'Bet results and betting alerts are kept here, separate from match and community notifications.'}</Typography>
       {(error || attention.error) && <Alert severity="warning" sx={{ mt: 1 }} action={<Button onClick={() => { load(); attention.refresh(); }}>Retry</Button>}>{error || attention.error}</Alert>}
       <Button sx={{ mt: 1 }} onClick={() => setExpanded(v => !v)} aria-expanded={expanded}>{expanded ? 'Hide' : 'Show'} {channel === 'dashboard' ? 'dashboard' : 'betting'} updates</Button>
       <Collapse in={expanded} unmountOnExit>

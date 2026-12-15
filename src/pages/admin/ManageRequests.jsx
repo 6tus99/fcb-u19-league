@@ -103,7 +103,7 @@ export default function ManageRequests() {
         </ToggleButton>
       </ToggleButtonGroup>
 
-      <GlassCard>
+      <GlassCard attentionKey="requests">
         {rows.length === 0 ? (
           <EmptyState
             message={

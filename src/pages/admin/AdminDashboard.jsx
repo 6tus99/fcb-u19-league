@@ -112,7 +112,7 @@ export default function AdminDashboard() {
       </Grid>
 
       <GlassCard
-        title="Pending team requests"
+        title="Pending team requests" attentionKey="requests"
         action={<Link component={RouterLink} to="/admin/requests" variant="body2">Review all</Link>}
         sx={{ mb: 3 }}
       >
@@ -145,7 +145,7 @@ export default function AdminDashboard() {
         )}
       </GlassCard>
 
-      <GlassCard title="Latest activity" action={<Link component={RouterLink} to="/admin/matches" variant="body2">Manage matches</Link>}>
+      <GlassCard title="Latest activity" attentionKey="matches" action={<Link component={RouterLink} to="/admin/matches" variant="body2">Manage matches</Link>}>
         {recent.length === 0 ? (
           <EmptyState message="No matches yet." />
         ) : (
