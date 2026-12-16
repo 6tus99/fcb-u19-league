@@ -1,3 +1,4 @@
+import MatchVenueCard from '../../components/MatchVenueCard';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, Link as RouterLink } from 'react-router-dom';
 import Box from '@mui/material/Box';
@@ -123,6 +124,8 @@ export default function MatchDetail() {
         </Box>
         <SharedMatchClock match={match} />
       </Paper>
+
+      <MatchVenueCard key={match.id} match={match} />
 
       <Grid container spacing={3} sx={{ mt: 1 }}>
         <Grid size={{ xs: 12 }}>

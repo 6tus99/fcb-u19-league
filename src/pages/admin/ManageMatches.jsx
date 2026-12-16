@@ -1,3 +1,4 @@
+import MatchVenueManager from '../../components/MatchVenueManager';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Box from '@mui/material/Box';
@@ -28,12 +29,22 @@ import supabase from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import useAutoRefresh from '../../hooks/useAutoRefresh';
 
-const EMPTY = { home_team_id: '', away_team_id: '', week: '1', scheduled_at: '', venue: '' };
+const EMPTY = { home_team_id: '', away_team_id: '', week: '1', scheduled_at: '', venue: '', venue_id: '' };
 
 export default function ManageMatches() {
   const { profile } = useAuth();
   const navigate = useNavigate();
   const isAdmin = profile?.role === 'admin';
+  const [venues, setVenues] = useState([]);
+  const [venueError, setVenueError] = useState('');
+  const [fixtureBusy, setFixtureBusy] = useState(false);
+  const fixtureSaving = React.useRef(false);
+  const loadVenues = useCallback(async () => {
+    const { data, error } = await supabase.from('match_venues').select('*').order('name');
+    if (error) { setVenueError('Saved venues could not refresh. Existing fixture locations will be kept.'); return; }
+    setVenueError(''); setVenues(data || []);
+  }, []);
+  useEffect(() => { if (isAdmin) loadVenues(); }, [isAdmin, loadVenues]);
   const [teams, setTeams] = useState([]);
   const [matches, setMatches] = useState([]);
   const [form, setForm] = useState(EMPTY);
@@ -95,24 +106,28 @@ export default function ManageMatches() {
       setMessage({ severity: 'error', text: 'A team cannot play against itself.' });
       return;
     }
+    if (fixtureSaving.current) return;
+    const chosenVenue = venues.find(v => v.id === form.venue_id);
+    const existingVenueId = matches.find(row => row.id === editingId)?.venue_id || null;
+    const venueChanged = (form.venue_id || null) !== existingVenueId;
+    if (form.venue_id && venueChanged && (!chosenVenue || !chosenVenue.confirmed)) { setMessage({ severity: 'error', text: 'Load and confirm the saved venue before linking it.' }); return; }
     const payload = {
       home_team_id: form.home_team_id,
       away_team_id: form.away_team_id,
       week: Number(form.week) || 1,
       scheduled_at: fromLocalInput(form.scheduled_at),
       venue: form.venue || null,
+      venue_id: form.venue_id || null,
     };
-    if (editingId) {
-      const { error } = await supabase.from('matches').update(payload).eq('id', editingId);
-      if (error) setMessage({ severity: 'error', text: error.message });
-      else setMessage({ severity: 'success', text: 'Match updated.' });
-    } else {
-      const { error } = await supabase.from('matches').insert(payload);
-      if (error) setMessage({ severity: 'error', text: error.message });
-      else setMessage({ severity: 'success', text: 'Match scheduled.' });
-    }
-    reset();
-    load();
+    fixtureSaving.current = true; setFixtureBusy(true);
+    try {
+      const query = editingId ? supabase.from('matches').update(payload).eq('id', editingId) : supabase.from('matches').insert(payload);
+      const { data, error } = await query.select('id'); if (error) throw error;
+      if (!data?.length) throw new Error('Match was not saved. Refresh and try again.');
+      setMessage({ severity: 'success', text: editingId ? 'Match updated.' : 'Match scheduled.' });
+      reset(); load();
+    } catch (error) { setMessage({ severity: 'error', text: error.message || 'Could not save. Your fixture draft has been kept.' }); }
+    finally { fixtureSaving.current = false; setFixtureBusy(false); }
   };
 
   const startEdit = (m) => {
@@ -123,6 +138,7 @@ export default function ManageMatches() {
       week: String(m.week),
       scheduled_at: toLocalInput(m.scheduled_at),
       venue: m.venue || '',
+      venue_id: m.venue_id || '',
     });
   };
 
@@ -281,6 +297,8 @@ export default function ManageMatches() {
 
       {isAdmin && (
       <>
+      <MatchVenueManager onSaved={loadVenues} />
+      {venueError && <Alert severity="warning" action={<Button onClick={loadVenues}>Retry saved venues</Button>} sx={{ mb: 2 }}>{venueError}</Alert>}
       <GlassCard title={editingId ? 'Edit match' : 'Schedule match'} sx={{ mb: 3 }}>
         <Box component="form" onSubmit={handleSubmit} sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'repeat(5, 1fr) auto' }, alignItems: 'center' }}>
           <TextField
@@ -328,13 +346,21 @@ export default function ManageMatches() {
             value={form.scheduled_at}
             onChange={(e) => setForm({ ...form, scheduled_at: e.target.value })}
           />
-          <TextField label="Venue" value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} />
+          <TextField select label="Saved venue pin" value={form.venue_id} disabled={fixtureBusy || Boolean(venueError)} helperText="Optional: confirm a saved pin to enable maps" onChange={e => {
+            const v = venues.find(row => row.id === e.target.value);
+            setForm(prev => ({ ...prev, venue_id: e.target.value, venue: v?.name || prev.venue }));
+          }}>
+            <MenuItem value="">No saved pin — keep venue text only</MenuItem>
+            {form.venue_id && !venues.some(v => v.id === form.venue_id) && <MenuItem value={form.venue_id}>Current saved venue (reload to edit)</MenuItem>}
+            {venues.map(v => <MenuItem key={v.id} value={v.id} disabled={!v.confirmed}>{v.name}{v.confirmed ? '' : ' — unconfirmed'}</MenuItem>)}
+          </TextField>
+          <TextField label="Venue" disabled={Boolean(form.venue_id) || fixtureBusy} value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} />
           <Box sx={{ display: 'flex', gap: 1 }}>
-            <Button type="submit" variant="contained" startIcon={<AddRounded />}>
+            <Button type="submit" disabled={fixtureBusy} variant="contained" startIcon={<AddRounded />}>
               {editingId ? 'Save' : 'Schedule'}
             </Button>
             {editingId && (
-              <Button variant="outlined" onClick={reset}>
+              <Button variant="outlined" disabled={fixtureBusy} onClick={reset}>
                 Cancel
               </Button>
             )}
